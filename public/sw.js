@@ -45,3 +45,35 @@ self.addEventListener('fetch', (e) => {
     ),
   )
 })
+
+// Notifications from the household (see netlify/lib/push.ts).
+self.addEventListener('push', (e) => {
+  let msg = { title: 'The Homestead', body: 'Something changed in your household.', url: '/' }
+  try {
+    msg = { ...msg, ...e.data.json() }
+  } catch {
+    /* plain or empty payload */
+  }
+  e.waitUntil(
+    self.registration.showNotification(msg.title, {
+      body: msg.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: 'household',
+      renotify: true,
+      data: { url: msg.url },
+    }),
+  )
+})
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  const url = (e.notification.data && e.notification.data.url) || '/'
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => new URL(c.url).origin === location.origin)
+      if (open) return open.focus()
+      return self.clients.openWindow(url)
+    }),
+  )
+})

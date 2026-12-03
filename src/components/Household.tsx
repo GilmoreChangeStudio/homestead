@@ -23,6 +23,7 @@ import { HELPER_SECTIONS, type HelperSection, type Member, type Role } from '../
 import type { Kid } from '../shared/model'
 import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
 import { PrivacySheet } from './Privacy'
+import { NotificationsCard } from './Notify'
 import { scheduleOf } from '../lib/day'
 import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
@@ -44,6 +45,7 @@ export function Household({ focus }: { focus?: string }) {
       <h1 className="page-title">Household</h1>
 
       <Sharing />
+      <NotificationsCard />
 
       {access.outfits && (
       <section className="card">

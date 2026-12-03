@@ -13,6 +13,7 @@ import { dinnerLabel } from '../lib/meals'
 import { CookTag, PlanSheet, planDinner } from './Dinners'
 import { siteName } from '../lib/meals'
 import { ComingUpCard } from './ComingUp'
+import { ChangesCard } from './Notify'
 import { eventLine, kindEmoji } from '../lib/events'
 import type { HomeEvent } from '../shared/model'
 import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
@@ -121,6 +122,8 @@ export function Today({ go }: { go: Go }) {
             </button>
           ))}
         </nav>
+
+        <ChangesCard />
 
         {phase === 'morning' && (
           <>

@@ -230,3 +230,63 @@ describe('dinner ideas', async () => {
     expect(notLately(meals, plan, '2026-12-03').map((m) => m.id)).toEqual(['b'])
   })
 })
+
+describe('household activity', async () => {
+  const { activityFrom, summarize } = await import('../src/shared/activity')
+  const alex: Member = { userId: 'a', name: 'Alex Smith', joinedAt: 1, role: 'household' }
+  const sam: Member = { userId: 's', name: 'Sam', joinedAt: 2, role: 'household' }
+  const nan: Member = { userId: 'n', name: 'Nana', joinedAt: 3, role: 'helper', sections: ['groceries'] }
+  const base = (): FamilyDoc => ({ id: 'f', name: 'H', createdAt: 0, members: [alex, sam, nan], ...emptyCollections(), settings: defaultSettings() })
+  const g = (id: string, name: string, extra = {}) => ({ id, name, aisle: 'Dairy', checked: false, updatedAt: 10, ...extra })
+
+  it('bundles one person’s grocery adds into one line', () => {
+    const before = base()
+    const changes = { groceries: { m: g('m', 'Milk'), e: g('e', 'Eggs'), b: g('b', 'Bread'), c: g('c', 'Cheese') } }
+    const entries = activityFrom(before, changes, 'a')
+    const doc = mergeHousehold(before, changes)
+    const s = summarize(entries, doc, sam)!
+    expect(s.title).toBe('Alex added to groceries')
+    expect(s.body).toBe('Milk, Eggs, Bread and 1 more')
+  })
+
+  it('never tells you about your own changes', () => {
+    const before = base()
+    const changes = { groceries: { m: g('m', 'Milk') } }
+    expect(summarize(activityFrom(before, changes, 's'), mergeHousehold(before, changes), sam)).toBeNull()
+  })
+
+  it('respects what a helper can see and what each person turned off', () => {
+    const before = base()
+    const changes = {
+      todos: { t: { id: 't', title: 'Call dentist', done: false, updatedAt: 10 } },
+      groceries: { m: g('m', 'Milk') },
+      notes: { p: { id: 'p', text: 'Secret', createdAt: 1, updatedAt: 10, ownerOnly: 'a' } },
+    }
+    const entries = activityFrom(before, changes, 'a')
+    const doc = mergeHousehold(before, changes)
+    const helperView = summarize(entries, doc, nan)!
+    expect(helperView.lines.map((l) => l.type)).toEqual(['groceries'])
+    expect(summarize(entries, doc, sam)!.body).not.toContain('Secret')
+    const noGroceries = summarize(entries, doc, sam, { groceries: false, todos: true, meals: true, events: true, notes: true })!
+    expect(noGroceries.title).toBe('Alex added a to-do')
+  })
+
+  it('reads checking off, finishing and planning dinner', () => {
+    const before = base()
+    before.groceries = { m: g('m', 'Milk') }
+    before.todos = { t: { id: 't', title: 'Trash', done: false, updatedAt: 5 } }
+    before.meals = { x: { id: 'x', name: 'Tacos', ingredients: [], updatedAt: 1 } }
+    const changes = {
+      groceries: { m: g('m', 'Milk', { checked: true, updatedAt: 20 }) },
+      todos: { t: { id: 't', title: 'Trash', done: true, updatedAt: 20 } },
+      plan: { '2026-12-04': { id: '2026-12-04', mealId: 'x', updatedAt: 20 } },
+    }
+    const entries = activityFrom(before, changes, 'a')
+    expect(entries.map((e) => e.kind)).toEqual(['got', 'done', 'planned'])
+    const s = summarize(entries, mergeHousehold(before, changes), sam, undefined, '2026-12-03')!
+    expect(s.title).toBe('Alex updated the household')
+    expect(s.body).toContain('Tacos on Friday')
+    // An older copy arriving late is not news.
+    expect(activityFrom(mergeHousehold(before, changes), { groceries: { m: g('m', 'Milk') } }, 'a')).toEqual([])
+  })
+})

@@ -7,6 +7,7 @@ export interface Base {
   updatedAt: number
   deleted?: boolean
   ownerOnly?: string // userId: a private item only its owner can see
+  by?: string // userId of whoever changed it last (set by the server)
 }
 
 export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'biweekly' | 'monthly'

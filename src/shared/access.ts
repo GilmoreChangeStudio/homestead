@@ -30,7 +30,7 @@ export function visibleCollections(m: Member): Set<CollectionName> {
   return out
 }
 
-function canSeeItem(m: Member, c: CollectionName, item: Base): boolean {
+export function canSeeItem(m: Member, c: CollectionName, item: Base): boolean {
   if (item.ownerOnly && item.ownerOnly !== m.userId) return false
   if (roleOf(m) === 'helper' && c === 'notes' && !(item as Note).forHelpers && item.ownerOnly !== m.userId) return false
   if (roleOf(m) === 'helper' && c === 'events' && !(item as HomeEvent).forHelpers) return false

@@ -2,6 +2,7 @@ import { getStore } from '@netlify/blobs'
 import { admin, getUser } from '@netlify/identity'
 import type { Config, Context } from '@netlify/functions'
 import {
+  COLLECTIONS,
   defaultSettings,
   emptyCollections,
   mergeHousehold,
@@ -16,6 +17,8 @@ import {
   type Role,
 } from '../../src/shared/model.ts'
 import { allowedChanges, canManage, roleOf, viewFor } from '../../src/shared/access.ts'
+import { activityFrom, type ActivityEntry } from '../../src/shared/activity.ts'
+import { cleanPrefs, cleanSub, getPush, pushKey, recordActivity, savePush, sendTo } from '../lib/push.ts'
 
 // Household data lives in Netlify Blobs, one JSON document per family.
 // Writes are guarded by ETag (compare-and-swap) and merged per item, so two
@@ -39,6 +42,16 @@ const cleanSections = (v: unknown): HelperSection[] =>
 
 /** A household with no grown-up left in it is closed, so helpers aren't left holding it. */
 const orphaned = (doc: FamilyDoc) => !doc.members.some((m) => roleOf(m) === 'household')
+
+/** Mark every accepted item with who changed it, for "Since you last looked" and notifications. */
+function stamp(changes: Partial<HouseholdData>, by: string): Partial<HouseholdData> {
+  const out: Partial<HouseholdData> = { ...changes }
+  for (const c of COLLECTIONS) {
+    const map = changes[c] as Record<string, object> | undefined
+    if (map) (out as Record<string, unknown>)[c] = Object.fromEntries(Object.entries(map).map(([id, item]) => [id, { ...item, by }]))
+  }
+  return out
+}
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
 const fail = (error: string, status: number) => json({ error }, status)
@@ -102,14 +115,19 @@ export default async (req: Request, context: Context) => {
   switch (action) {
     case 'sync': {
       if (!link) return json({ family: null })
+      let activity: ActivityEntry[] = []
       const family = await mutateFamily(link.familyId, (doc) => {
         const m = me(doc)
-        return m ? mergeHousehold(doc, allowedChanges(doc, m, changes)) : doc
+        if (!m) return doc
+        const ok = stamp(allowedChanges(doc, m, changes), user.id)
+        activity = doc.members.length > 1 ? activityFrom(doc, ok, user.id) : []
+        return mergeHousehold(doc, ok)
       })
       if (!family || !me(family)) {
         await db().delete(`users/${user.id}`)
         return json({ family: null })
       }
+      if (activity.length) await recordActivity(link.familyId, activity).catch(() => undefined)
       return reply(family)
     }
 
@@ -217,6 +235,37 @@ export default async (req: Request, context: Context) => {
       return reply(family)
     }
 
+    // ---- Notifications ----
+    case 'push-status': {
+      const rec = await getPush(user.id)
+      const endpoint = typeof body.endpoint === 'string' ? body.endpoint : ''
+      return json({ publicKey: process.env.VAPID_PUBLIC_KEY ?? null, prefs: rec.prefs, thisDevice: !!endpoint && rec.subs.some((s) => s.endpoint === endpoint) })
+    }
+
+    case 'push-subscribe': {
+      const sub = cleanSub(body.subscription)
+      if (!sub) return fail('That device can’t receive notifications', 400)
+      const rec = await getPush(user.id)
+      const subs = [...rec.subs.filter((s) => s.endpoint !== sub.endpoint), sub].slice(-10)
+      const prefs = cleanPrefs(body.prefs, rec.prefs)
+      await savePush(user.id, { subs, prefs })
+      await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get a heads-up when someone in your household changes something.' }, sub.endpoint)
+      return json({ prefs, thisDevice: true })
+    }
+
+    case 'push-unsubscribe': {
+      const rec = await getPush(user.id)
+      await savePush(user.id, { ...rec, subs: rec.subs.filter((s) => s.endpoint !== body.endpoint) })
+      return json({ prefs: rec.prefs, thisDevice: false })
+    }
+
+    case 'push-prefs': {
+      const rec = await getPush(user.id)
+      const prefs = cleanPrefs(body.prefs, rec.prefs)
+      await savePush(user.id, { ...rec, prefs })
+      return json({ prefs })
+    }
+
     case 'delete-account': {
       // Remove this person from their household (and the household itself if
       // they were the last member), then delete the login.
@@ -228,6 +277,7 @@ export default async (req: Request, context: Context) => {
         if (family && orphaned(family)) await closeFamily(family)
         await db().delete(`users/${user.id}`)
       }
+      await db().delete(pushKey(user.id))
       await admin.deleteUser(user.id)
       return json({ deleted: true })
     }

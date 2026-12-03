@@ -67,7 +67,7 @@ export const setNewPassword = (password: string) => identity.updateUser({ passwo
 
 // ---- API ------------------------------------------------------------------
 
-async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown): Promise<T> {
   await identity.refreshSession().catch(() => null)
   const res = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
