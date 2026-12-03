@@ -170,6 +170,7 @@ export function Today({ go }: { go: Go }) {
           </>
         )}
 
+        <ShareNudge go={go} />
         {access.manage && <SchoolToggle settings={settings} />}
       </div>
     </>
@@ -772,6 +773,68 @@ function DinnerCard({ date, when, go }: { date: string; when: 'today' | 'tomorro
           onClose={() => setSheet(null)}
         />
       )}
+    </section>
+  )
+}
+
+const FIRST_USE = 'homestead:firstUse'
+const SHARE_SNOOZE = 'homestead:shareSnooze'
+const read = (k: string) => {
+  try {
+    return Number(localStorage.getItem(k)) || 0
+  } catch {
+    return 0
+  }
+}
+const write = (k: string, v: number) => {
+  try {
+    localStorage.setItem(k, String(v))
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * For people who skipped sign-up: after a few days of real use, one gentle,
+ * dismissible prompt that sharing exists. Never on day one, never nagging.
+ */
+function ShareNudge({ go }: { go: Go }) {
+  const { user, ready, available } = useAuth()
+  const counts = useStore((s) => Object.values(s.todos).length + Object.values(s.groceries).length + Object.values(s.notes).length)
+  const [hidden, setHidden] = useState(false)
+  const now = Date.now()
+  let first = read(FIRST_USE)
+  if (!first) write(FIRST_USE, (first = now))
+  if (hidden || !ready || !available || user) return null
+  if (now - first < 3 * 864e5 || counts < 3 || read(SHARE_SNOOZE) > now) return null
+  const snooze = (days: number) => {
+    write(SHARE_SNOOZE, now + days * 864e5)
+    setHidden(true)
+  }
+  return (
+    <section className="card nudge" aria-label="Share with your household">
+      <div className="nudge-row">
+        <span className="big-emoji" aria-hidden>
+          🏡
+        </span>
+        <div>
+          <h2 style={{ margin: 0 }}>Share this with your partner?</h2>
+          <p className="muted" style={{ margin: '4px 0 0' }}>
+            Same lists on both phones, live. Add a grandparent or sitter too, and pick exactly what they see.
+          </p>
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button className="btn ghost" onClick={() => snooze(14)}>
+          Not now
+        </button>
+        <button className="btn block" onClick={() => go('home')}>
+          Set up sharing
+        </button>
+      </div>
+      <button className="textlink" style={{ paddingLeft: 0, fontSize: 13, color: 'var(--muted)' }} onClick={() => snooze(3650)}>
+        Just me here, don’t ask again
+      </button>
     </section>
   )
 }

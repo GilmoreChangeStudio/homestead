@@ -205,7 +205,8 @@ button {
   gap: 12px;
   margin-bottom: 12px;
 }
-.card-head h2 {
+.card-head h2,
+.nudge h2 {
   font-family: var(--display);
   font-size: 22px;
   font-weight: 600;
@@ -1281,4 +1282,12 @@ textarea.input {
 }
 .row .sub.soon {
   color: var(--terracotta);
+}
+.nudge-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.nudge-row .big-emoji {
+  font-size: 34px;
 }
