@@ -14,6 +14,7 @@ import { CookTag, PlanSheet, planDinner } from './Dinners'
 import { siteName } from '../lib/meals'
 import { ComingUpCard } from './ComingUp'
 import { ChangesCard } from './Notify'
+import { AuthSheet } from './Household'
 import { eventLine, kindEmoji } from '../lib/events'
 import type { HomeEvent } from '../shared/model'
 import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
@@ -35,7 +36,8 @@ export function Today({ go }: { go: Go }) {
   const notesMap = useStore((s) => s.notes)
   const eventsMap = useStore((s) => s.events)
   const family = useStore((s) => s.family)
-  const { user } = useAuth()
+  const { user, ready: authReady, available: authAvailable } = useAuth()
+  const [loggingIn, setLoggingIn] = useState(false)
   const sync = useSyncStatus()
   const { forecast, error } = useForecast(settings.place)
   const access = useAccess()
@@ -88,6 +90,11 @@ export function Today({ go }: { go: Go }) {
       <header className={`hero${hero.night ? ' night' : ''}`} style={{ ['--hero' as string]: hero.bg }}>
         <div className="hero-top">
           <span>{family?.name || 'The Homestead'}</span>
+          {!user && authReady && authAvailable && (
+            <button className="hero-login" onClick={() => setLoggingIn(true)}>
+              Log in
+            </button>
+          )}
           {user && (
             <span className={`sync-dot ${sync}`} aria-live="polite">
               <i />
@@ -175,6 +182,7 @@ export function Today({ go }: { go: Go }) {
         )}
 
         <ShareNudge go={go} />
+        {loggingIn && <AuthSheet initialMode="signin" onClose={() => setLoggingIn(false)} />}
         {access.manage && <SchoolToggle settings={settings} />}
       </div>
     </>

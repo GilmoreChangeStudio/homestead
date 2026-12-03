@@ -1526,3 +1526,38 @@ textarea.input.mono {
 .sub.key-note {
   color: var(--terracotta);
 }
+
+/* Log in, on the welcome screen and on Today when signed out */
+.login-btn {
+  margin-top: 10px;
+}
+.hero-login {
+  border: 0;
+  background: rgba(255, 255, 255, 0.55);
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.hero.night .hero-login {
+  background: rgba(255, 255, 255, 0.14);
+}
+.onboard-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+.onboard-top .hero-login {
+  background: var(--card, #fff);
+  border: 1px solid var(--line);
+  color: var(--accent, #d4623a);
+}
+.hero.night .hero-login {
+  color: #fff;
+}

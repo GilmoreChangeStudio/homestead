@@ -40,6 +40,11 @@ export default function App() {
     setSub(s)
     window.scrollTo({ top: 0 })
   }, [])
+  // Logging in from the welcome screen lands on Today (or Household, to finish joining from an invite).
+  const signedIn = useCallback(() => {
+    store.set({ onboarded: true })
+    go(sessionStorage.getItem(PENDING_JOIN) ? 'home' : 'today')
+  }, [go])
 
   // Signed in on this device and already in a household: skip the intro.
   useEffect(() => {
@@ -60,10 +65,7 @@ export default function App() {
   if (!onboarded)
     return (
       <Onboarding
-        onSignIn={() => {
-          store.set({ onboarded: true })
-          go('home')
-        }}
+        onSignIn={signedIn}
       />
     )
 

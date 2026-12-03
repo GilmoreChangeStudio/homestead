@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { store, useStore } from '../lib/store'
 import { PlacePicker } from './Pickers'
-import { PENDING_JOIN } from './Household'
+import { AuthSheet, PENDING_JOIN } from './Household'
+import { useAuth } from '../lib/sync'
 import { PrivacySheet } from './Privacy'
 
 // First run asks for one thing, a town for the forecast, and even that is
@@ -13,12 +14,26 @@ export function Onboarding({ onSignIn }: { onSignIn: () => void }) {
   const settings = useStore((s) => s.settings)
   const invited = !!sessionStorage.getItem(PENDING_JOIN)
   const finish = () => store.set({ onboarded: true })
+  const { user, available } = useAuth()
+  const [loggingIn, setLoggingIn] = useState(false)
+  // Signed in from the welcome screen: straight into the app.
+  useEffect(() => {
+    if (user) onSignIn()
+  }, [user, onSignIn])
 
   return (
     <main className="onboard">
       {step === 0 && (
         <>
           <div className="grow">
+            {available && (
+              <div className="onboard-top">
+                <span className="muted">Been here before?</span>
+                <button className="hero-login" onClick={() => setLoggingIn(true)}>
+                  Log in
+                </button>
+              </div>
+            )}
             <PreviewCard />
             <h1>Your household’s morning, at a glance.</h1>
             <p className="lead">Weather, what to wear, to-dos and groceries on one calm screen.</p>
@@ -47,10 +62,12 @@ export function Onboarding({ onSignIn }: { onSignIn: () => void }) {
             <button className="btn block" onClick={() => setStep(1)}>
               {invited ? 'Join your household' : 'Take a look'}
             </button>
-            <div className="foot-links">
-              <button className="textlink" onClick={onSignIn}>
-                I have an account
+            {available && (
+              <button className="btn ghost block login-btn" onClick={() => setLoggingIn(true)}>
+                I have an account, log in
               </button>
+            )}
+            <div className="foot-links">
               <button className="textlink" onClick={() => setPrivacy(true)}>
                 What we keep and why
               </button>
@@ -79,6 +96,7 @@ export function Onboarding({ onSignIn }: { onSignIn: () => void }) {
           </div>
         </>
       )}
+      {loggingIn && <AuthSheet initialMode="signin" onClose={() => setLoggingIn(false)} />}
       {privacy && <PrivacySheet onClose={() => setPrivacy(false)} />}
     </main>
   )
