@@ -1,0 +1,154 @@
+import { useSyncExternalStore } from 'react'
+import {
+  COLLECTIONS,
+  defaultSettings,
+  emptyCollections,
+  mergeHousehold,
+  uid,
+  type Base,
+  type CollectionName,
+  type Collections,
+  type HouseholdData,
+  type Member,
+  type Settings,
+} from '../shared/model'
+
+// Local-first store: everything is saved on the device immediately, and synced
+// to the household when someone is signed in. Works offline and without an account.
+
+export interface AppState extends HouseholdData {
+  dirty: Record<string, true> // "collection:id" or "settings" waiting to sync
+  family?: { id: string; name: string; members: Member[] }
+  onboarded: boolean
+  lastSyncAt?: number
+}
+
+const KEY = 'homestead:v1'
+
+function load(): AppState {
+  const fresh: AppState = { ...emptyCollections(), settings: defaultSettings(), dirty: {}, onboarded: false }
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) return { ...fresh, ...JSON.parse(raw) }
+  } catch {
+    /* storage unavailable: run in memory */
+  }
+  // Sensible unit default from the device locale.
+  try {
+    const region = new Intl.Locale(navigator.language).maximize().region
+    if (region && !['US', 'LR', 'MM', 'BS', 'BZ', 'KY', 'PW'].includes(region)) fresh.settings.units = 'C'
+  } catch {
+    /* ignore */
+  }
+  return fresh
+}
+
+let state: AppState = load()
+const listeners = new Set<() => void>()
+const changeHooks = new Set<() => void>()
+
+function persist() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state))
+  } catch {
+    /* quota or private mode */
+  }
+}
+
+function emit(local: boolean) {
+  persist()
+  listeners.forEach((l) => l())
+  if (local) changeHooks.forEach((h) => h())
+}
+
+export const store = {
+  get: () => state,
+  subscribe(l: () => void) {
+    listeners.add(l)
+    return () => listeners.delete(l)
+  },
+  /** Called after every local edit (used to schedule a sync). */
+  onLocalChange(h: () => void) {
+    changeHooks.add(h)
+    return () => changeHooks.delete(h)
+  },
+  set(patch: Partial<AppState>) {
+    state = { ...state, ...patch }
+    emit(false)
+  },
+  upsert<C extends CollectionName>(c: C, item: Collections[C][string]) {
+    const rec = { ...item, updatedAt: Math.max(Date.now(), (item as Base).updatedAt + 1) }
+    state = {
+      ...state,
+      [c]: { ...state[c], [rec.id]: rec },
+      dirty: { ...state.dirty, [`${c}:${rec.id}`]: true },
+    }
+    emit(true)
+  },
+  update<C extends CollectionName>(c: C, id: string, patch: Partial<Collections[C][string]>) {
+    const cur = state[c][id]
+    if (!cur) return
+    store.upsert(c, { ...cur, ...patch } as Collections[C][string])
+  },
+  remove(c: CollectionName, id: string) {
+    store.update(c, id, { deleted: true } as never)
+  },
+  updateSettings(patch: Partial<Settings>) {
+    state = {
+      ...state,
+      settings: { ...state.settings, ...patch, updatedAt: Math.max(Date.now(), state.settings.updatedAt + 1) },
+      dirty: { ...state.dirty, settings: true },
+    }
+    emit(true)
+  },
+  /** Everything that changed locally since the last successful sync. */
+  pendingChanges(): Partial<HouseholdData> {
+    const out: Partial<HouseholdData> = {}
+    for (const key of Object.keys(state.dirty)) {
+      if (key === 'settings') {
+        out.settings = state.settings
+        continue
+      }
+      const [c, id] = key.split(':') as [CollectionName, string]
+      const item = state[c]?.[id]
+      if (!item) continue
+      ;((out[c] ??= {}) as Record<string, Base>)[id] = item
+    }
+    return out
+  },
+  /** Everything on this device, used the first time a device joins a household. */
+  allData(): Partial<HouseholdData> {
+    const out: Partial<HouseholdData> = { settings: state.settings }
+    for (const c of COLLECTIONS) (out as Record<string, unknown>)[c] = state[c]
+    return out
+  },
+  /** Fold the server's copy in, keeping any edit made while the request was in flight. */
+  applyServer(server: HouseholdData, sent: Partial<HouseholdData>, family: AppState['family']) {
+    const merged = mergeHousehold(state, server)
+    const dirty: Record<string, true> = {}
+    for (const key of Object.keys(state.dirty)) {
+      if (key === 'settings') {
+        if (!sent.settings || state.settings.updatedAt > sent.settings.updatedAt) dirty.settings = true
+        continue
+      }
+      const [c, id] = key.split(':') as [CollectionName, string]
+      const sentItem = (sent[c] as Record<string, Base> | undefined)?.[id]
+      if (!sentItem || state[c][id].updatedAt > sentItem.updatedAt) dirty[key] = true
+    }
+    state = { ...merged, dirty, family, lastSyncAt: Date.now() }
+    emit(false)
+  },
+  /** Signing out keeps nothing from the household on this device. */
+  reset() {
+    state = { ...emptyCollections(), settings: { ...defaultSettings(), units: state.settings.units }, dirty: {}, onboarded: false }
+    emit(false)
+  },
+}
+
+export function useStore<T>(select: (s: AppState) => T): T {
+  return useSyncExternalStore(store.subscribe, () => select(state))
+}
+
+export const live = <T extends Base>(map: Record<string, T>) => Object.values(map).filter((x) => !x.deleted)
+
+export { uid }

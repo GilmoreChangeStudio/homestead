@@ -1,0 +1,148 @@
+import { getStore } from '@netlify/blobs'
+import { getUser } from '@netlify/identity'
+import type { Config, Context } from '@netlify/functions'
+import {
+  defaultSettings,
+  emptyCollections,
+  mergeHousehold,
+  pruneTombstones,
+  sanitizeIncoming,
+  uid,
+  type FamilyDoc,
+  type HouseholdData,
+} from '../../src/shared/model.ts'
+
+// Household data lives in Netlify Blobs, one JSON document per family.
+// Writes are guarded by ETag (compare-and-swap) and merged per item, so two
+// phones editing at once both keep their changes.
+
+const db = () => getStore({ name: 'homestead', consistency: 'strong' })
+
+interface UserLink {
+  familyId: string
+}
+interface Invite {
+  familyId: string
+  createdBy: string
+  expiresAt: number
+}
+
+const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
+const fail = (error: string, status: number) => json({ error }, status)
+
+async function readFamily(id: string) {
+  const entry = await db().getWithMetadata(`families/${id}`, { type: 'json' })
+  if (entry === null) return null
+  return { doc: entry.data as FamilyDoc, etag: entry.etag }
+}
+
+/** Apply `fn` to the family document with optimistic concurrency, retrying on conflict. */
+async function mutateFamily(id: string, fn: (doc: FamilyDoc) => FamilyDoc): Promise<FamilyDoc | null> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const cur = await readFamily(id)
+    if (!cur) return null
+    const next = pruneTombstones(fn(cur.doc))
+    const { modified } = await db().setJSON(`families/${id}`, next, { onlyIfMatch: cur.etag })
+    if (modified) return next
+    await new Promise((r) => setTimeout(r, 40 + Math.random() * 120))
+  }
+  throw new Error('Household is busy, try again')
+}
+
+function newCode() {
+  // Unambiguous characters only, easy to read aloud.
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const bytes = new Uint8Array(8)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
+}
+
+export default async (req: Request, context: Context) => {
+  if (req.method !== 'POST') return fail('Method not allowed', 405)
+  const user = await getUser()
+  if (!user) return fail('Please sign in', 401)
+
+  let body: Record<string, unknown> = {}
+  try {
+    body = await req.json()
+  } catch {
+    /* empty body */
+  }
+  const action = context.params.action ?? 'sync'
+  const changes: Partial<HouseholdData> = sanitizeIncoming(body.changes)
+  const link = (await db().get(`users/${user.id}`, { type: 'json' })) as UserLink | null
+  const memberName = (user.name || user.email?.split('@')[0] || 'Member').slice(0, 40)
+
+  switch (action) {
+    case 'sync': {
+      if (!link) return json({ family: null })
+      const family = await mutateFamily(link.familyId, (doc) => mergeHousehold(doc, changes))
+      if (!family || !family.members.some((m) => m.userId === user.id)) {
+        await db().delete(`users/${user.id}`)
+        return json({ family: null })
+      }
+      return json({ family })
+    }
+
+    case 'create': {
+      if (link && (await readFamily(link.familyId))) return fail('You are already in a household', 409)
+      const name = String(body.name || '').trim().slice(0, 60) || `${memberName}'s household`
+      const id = uid()
+      const base: FamilyDoc = {
+        id,
+        name,
+        createdAt: Date.now(),
+        members: [{ userId: user.id, name: memberName, email: user.email, joinedAt: Date.now() }],
+        ...emptyCollections(),
+        settings: defaultSettings(),
+      }
+      const family = mergeHousehold(base, changes)
+      await db().setJSON(`families/${id}`, family, { onlyIfNew: true })
+      await db().setJSON(`users/${user.id}`, { familyId: id } satisfies UserLink)
+      return json({ family })
+    }
+
+    case 'invite': {
+      if (!link) return fail('Create a household first', 400)
+      const code = newCode()
+      const invite: Invite = { familyId: link.familyId, createdBy: user.id, expiresAt: Date.now() + 7 * 864e5 }
+      await db().setJSON(`invites/${code}`, invite, { onlyIfNew: true })
+      return json({ code, expiresAt: invite.expiresAt })
+    }
+
+    case 'join': {
+      const code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+      if (code.length !== 8) return fail('That invite code doesn’t look right', 400)
+      const invite = (await db().get(`invites/${code}`, { type: 'json' })) as Invite | null
+      if (!invite || invite.expiresAt < Date.now()) return fail('That invite has expired. Ask for a new link.', 410)
+      if (link && link.familyId !== invite.familyId && (await readFamily(link.familyId)))
+        return fail('Leave your current household before joining another', 409)
+      const family = await mutateFamily(invite.familyId, (doc) => {
+        const members = doc.members.some((m) => m.userId === user.id)
+          ? doc.members
+          : [...doc.members, { userId: user.id, name: memberName, email: user.email, joinedAt: Date.now() }]
+        // Keep the household's settings; bring over this person's lists and kids.
+        const { settings: _ignored, ...lists } = changes
+        void _ignored
+        return mergeHousehold({ ...doc, members }, lists)
+      })
+      if (!family) return fail('That household no longer exists', 404)
+      await db().setJSON(`users/${user.id}`, { familyId: family.id } satisfies UserLink)
+      return json({ family })
+    }
+
+    case 'leave': {
+      if (!link) return json({ family: null })
+      await mutateFamily(link.familyId, (doc) => ({ ...doc, members: doc.members.filter((m) => m.userId !== user.id) }))
+      await db().delete(`users/${user.id}`)
+      return json({ family: null })
+    }
+
+    default:
+      return fail('Not found', 404)
+  }
+}
+
+export const config: Config = {
+  path: ['/api/sync', '/api/family/:action'],
+}

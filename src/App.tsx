@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Household, NewPasswordSheet, PENDING_JOIN } from './components/Household'
+import { Lists } from './components/Lists'
+import { Notes } from './components/Notes'
+import { Onboarding } from './components/Onboarding'
+import { QuickAdd } from './components/QuickAdd'
+import { Today, type Go } from './components/Today'
+import { Icon } from './components/ui'
+import { store, useStore } from './lib/store'
+import { useAuth } from './lib/sync'
+
+type Tab = 'today' | 'lists' | 'notes' | 'home'
+
+export default function App() {
+  const onboarded = useStore((s) => s.onboarded)
+  const family = useStore((s) => s.family)
+  const { user } = useAuth()
+  const [tab, setTab] = useState<Tab>('today')
+  const [sub, setSub] = useState<string | undefined>()
+  const [adding, setAdding] = useState(false)
+  const [recovery, setRecovery] = useState(() => sessionStorage.getItem('hs:recovery') === '1')
+
+  const go: Go = useCallback((t, s) => {
+    setTab(t)
+    setSub(s)
+    window.scrollTo({ top: 0 })
+  }, [])
+
+  // Signed in on this device and already in a household: skip the intro.
+  useEffect(() => {
+    if (user && family && !onboarded) store.set({ onboarded: true })
+  }, [user, family, onboarded])
+
+  // Invite links land on the Household tab.
+  useEffect(() => {
+    if (onboarded && sessionStorage.getItem(PENDING_JOIN) && !family) go('home')
+  }, [onboarded, family, go])
+
+  if (!onboarded)
+    return (
+      <Onboarding
+        onSignIn={() => {
+          store.set({ onboarded: true })
+          go('home')
+        }}
+      />
+    )
+
+  return (
+    <div className="app">
+      <div key={`${tab}:${sub ?? ''}`}>
+        {tab === 'today' && <Today go={go} />}
+        {tab === 'lists' && <Lists initial={sub} />}
+        {tab === 'notes' && <Notes />}
+        {tab === 'home' && <Household focus={sub} />}
+      </div>
+
+      <nav className="tabbar" aria-label="Main">
+        <TabButton id="today" tab={tab} go={go} label="Today" icon={<Icon.sun />} />
+        <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />
+        <button className="fab" aria-label="Quick add" onClick={() => setAdding(true)}>
+          +
+        </button>
+        <TabButton id="notes" tab={tab} go={go} label="Notes" icon={<Icon.note />} />
+        <TabButton id="home" tab={tab} go={go} label="Household" icon={<Icon.home />} />
+      </nav>
+
+      {adding && <QuickAdd onClose={() => setAdding(false)} />}
+      {recovery && user && (
+        <NewPasswordSheet
+          onClose={() => {
+            sessionStorage.removeItem('hs:recovery')
+            setRecovery(false)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function TabButton({ id, tab, go, label, icon }: { id: Tab; tab: Tab; go: Go; label: string; icon: React.ReactNode }) {
+  return (
+    <button className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
+      {icon}
+      {label}
+    </button>
+  )
+}

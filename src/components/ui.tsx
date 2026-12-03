@@ -1,0 +1,96 @@
+import { useEffect, type ReactNode } from 'react'
+
+const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+
+export const Icon = {
+  sun: () => (
+    <svg viewBox="0 0 24 24" {...stroke}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  ),
+  list: () => (
+    <svg viewBox="0 0 24 24" {...stroke}>
+      <path d="M9 6h11M9 12h11M9 18h11" />
+      <path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" />
+    </svg>
+  ),
+  note: () => (
+    <svg viewBox="0 0 24 24" {...stroke}>
+      <path d="M5 3h10l4 4v14H5z" />
+      <path d="M15 3v4h4M9 12h6M9 16h4" />
+    </svg>
+  ),
+  home: () => (
+    <svg viewBox="0 0 24 24" {...stroke}>
+      <path d="M3 11l9-7 9 7" />
+      <path d="M5 10v10h14V10" />
+      <path d="M10 20v-5h4v5" />
+    </svg>
+  ),
+  check: () => (
+    <svg viewBox="0 0 24 24" {...stroke} strokeWidth={3.5}>
+      <path d="M5 12l5 5 9-10" />
+    </svg>
+  ),
+}
+
+export function Sheet({ title, onClose, children }: { title?: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prev
+    }
+  }, [onClose])
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="grabber" />
+        {title && <h3>{title}</h3>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function Check({ on, onToggle, label }: { on: boolean; onToggle: () => void; label: string }) {
+  return (
+    <button className="check" role="checkbox" aria-checked={on} aria-label={label} onClick={onToggle}>
+      {on && <Icon.check />}
+    </button>
+  )
+}
+
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button className="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />
+}
+
+// ---- dates ----
+export const ymd = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+export const todayStr = () => ymd(new Date())
+export const tomorrowStr = () => ymd(new Date(Date.now() + 864e5))
+
+export function dueLabel(due?: string): { text: string; late: boolean } | null {
+  if (!due) return null
+  const t = todayStr()
+  if (due < t) return { text: 'Overdue', late: true }
+  if (due === t) return { text: 'Today', late: false }
+  if (due === tomorrowStr()) return { text: 'Tomorrow', late: false }
+  const d = new Date(`${due}T12:00:00`)
+  return { text: d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), late: false }
+}
+
+export function timeAgo(ms: number) {
+  const s = (Date.now() - ms) / 1000
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+export const KID_COLORS = ['#d4623a', '#4f8fbf', '#5f8a6a', '#8a5a8c', '#e8a33d', '#c2577a']

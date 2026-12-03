@@ -1,0 +1,165 @@
+// Shared between the browser app and the Netlify functions.
+// Every record carries `updatedAt` (ms) so two devices can merge per item:
+// the newer edit wins, and deletes are kept as tombstones so they sync too.
+
+export interface Base {
+  id: string
+  updatedAt: number
+  deleted?: boolean
+}
+
+export interface Todo extends Base {
+  title: string
+  done: boolean
+  due?: string // YYYY-MM-DD
+  doneAt?: number
+}
+
+export interface Grocery extends Base {
+  name: string
+  aisle: string
+  checked: boolean
+}
+
+export interface Note extends Base {
+  text: string
+  pinned?: boolean
+  createdAt: number
+}
+
+export type AgeGroup = 'baby' | 'little' | 'kid' | 'teen'
+
+export interface Kid extends Base {
+  name: string
+  ageGroup: AgeGroup
+  runsCold: boolean
+  color: string
+}
+
+export interface Place {
+  name: string
+  lat: number
+  lon: number
+  timezone?: string
+}
+
+export interface Settings extends Base {
+  place?: Place
+  units: 'F' | 'C'
+  householdName?: string
+}
+
+export interface Collections {
+  todos: Record<string, Todo>
+  groceries: Record<string, Grocery>
+  notes: Record<string, Note>
+  kids: Record<string, Kid>
+}
+
+export type CollectionName = keyof Collections
+
+export const COLLECTIONS: CollectionName[] = ['todos', 'groceries', 'notes', 'kids']
+
+export interface HouseholdData extends Collections {
+  settings: Settings
+}
+
+export interface Member {
+  userId: string
+  name: string
+  email?: string
+  joinedAt: number
+}
+
+export interface FamilyDoc extends HouseholdData {
+  id: string
+  name: string
+  members: Member[]
+  createdAt: number
+}
+
+export const emptyCollections = (): Collections => ({
+  todos: {},
+  groceries: {},
+  notes: {},
+  kids: {},
+})
+
+export const defaultSettings = (): Settings => ({
+  id: 'settings',
+  updatedAt: 0,
+  units: 'F',
+})
+
+function newer<T extends Base>(a: T | undefined, b: T | undefined): T | undefined {
+  if (!a) return b
+  if (!b) return a
+  return b.updatedAt > a.updatedAt ? b : a
+}
+
+/** Merge two maps of records, keeping the newest version of each id. */
+export function mergeMap<T extends Base>(a: Record<string, T>, b: Record<string, T>): Record<string, T> {
+  const out: Record<string, T> = { ...a }
+  for (const [id, item] of Object.entries(b)) {
+    out[id] = newer(out[id], item)!
+  }
+  return out
+}
+
+export function mergeHousehold<T extends HouseholdData>(base: T, incoming: Partial<HouseholdData>): T {
+  const out = { ...base }
+  for (const c of COLLECTIONS) {
+    if (incoming[c]) (out as HouseholdData)[c] = mergeMap(base[c] as never, incoming[c] as never) as never
+  }
+  if (incoming.settings) out.settings = newer(base.settings, incoming.settings)!
+  return out
+}
+
+const TOMBSTONE_TTL = 30 * 24 * 60 * 60 * 1000
+
+/** Drop deletes older than 30 days so the household doc doesn't grow forever. */
+export function pruneTombstones<T extends HouseholdData>(doc: T, now = Date.now()): T {
+  const out = { ...doc }
+  for (const c of COLLECTIONS) {
+    const map: Record<string, Base> = {}
+    for (const [id, item] of Object.entries(doc[c] as Record<string, Base>)) {
+      if (item.deleted && now - item.updatedAt > TOMBSTONE_TTL) continue
+      map[id] = item
+    }
+    ;(out as HouseholdData)[c] = map as never
+  }
+  return out
+}
+
+/** Only accept records that look like ours; never trust shapes from the client blindly. */
+export function sanitizeIncoming(input: unknown): Partial<HouseholdData> {
+  const out: Partial<HouseholdData> = {}
+  if (!input || typeof input !== 'object') return out
+  const src = input as Record<string, unknown>
+  for (const c of COLLECTIONS) {
+    const raw = src[c]
+    if (!raw || typeof raw !== 'object') continue
+    const map: Record<string, Base> = {}
+    for (const [id, item] of Object.entries(raw as Record<string, unknown>).slice(0, 2000)) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Base
+      if (typeof rec.id !== 'string' || rec.id !== id || id.length > 64) continue
+      if (typeof rec.updatedAt !== 'number') continue
+      const json = JSON.stringify(rec)
+      if (json.length > 8000) continue
+      map[id] = rec
+    }
+    ;(out as Record<string, unknown>)[c] = map
+  }
+  const s = src.settings as Settings | undefined
+  if (s && typeof s === 'object' && typeof s.updatedAt === 'number' && JSON.stringify(s).length < 4000) {
+    out.settings = { ...s, id: 'settings' }
+  }
+  return out
+}
+
+export function uid(): string {
+  const bytes = new Uint8Array(10)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 16)
+}
