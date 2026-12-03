@@ -1426,3 +1426,10 @@ body {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+.week {
+  grid-template-columns: minmax(0, 1fr);
+}
+.day-row {
+  min-width: 0;
+  overflow: hidden;
+}
