@@ -1,5 +1,5 @@
 import { getStore } from '@netlify/blobs'
-import { getUser } from '@netlify/identity'
+import { admin, getUser } from '@netlify/identity'
 import type { Config, Context } from '@netlify/functions'
 import {
   defaultSettings,
@@ -136,6 +136,21 @@ export default async (req: Request, context: Context) => {
       await mutateFamily(link.familyId, (doc) => ({ ...doc, members: doc.members.filter((m) => m.userId !== user.id) }))
       await db().delete(`users/${user.id}`)
       return json({ family: null })
+    }
+
+    case 'delete-account': {
+      // Remove this person from their household (and the household itself if
+      // they were the last member), then delete the login.
+      if (link) {
+        const family = await mutateFamily(link.familyId, (doc) => ({
+          ...doc,
+          members: doc.members.filter((m) => m.userId !== user.id),
+        })).catch(() => null)
+        if (family && family.members.length === 0) await db().delete(`families/${link.familyId}`)
+        await db().delete(`users/${user.id}`)
+      }
+      await admin.deleteUser(user.id)
+      return json({ deleted: true })
     }
 
     default:

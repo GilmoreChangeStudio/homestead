@@ -99,8 +99,19 @@ export function KidEditor({
   return (
     <div>
       <div className="field">
-        <label htmlFor="kn">First name or nickname</label>
-        <input id="kn" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={30} autoFocus />
+        <label htmlFor="kn">Nickname or label</label>
+        <input
+          id="kn"
+          className="input"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={20}
+          placeholder={`Kid ${index + 1}`}
+          autoComplete="off"
+        />
+        <div className="muted" style={{ fontSize: 13 }}>
+          No real name needed. “Bug”, “Oldest” or just “Kid {index + 1}” works.
+        </div>
       </div>
       <div className="label" style={{ marginBottom: 6 }}>
         Age
@@ -127,7 +138,7 @@ export function KidEditor({
             Remove
           </button>
         )}
-        <button className="btn block" disabled={!name.trim()} onClick={() => onSave({ id: kid?.id, name: name.trim(), ageGroup, runsCold, color })}>
+        <button className="btn block" onClick={() => onSave({ id: kid?.id, name: name.trim() || `Kid ${index + 1}`, ageGroup, runsCold, color })}>
           {kid ? 'Save' : 'Add'}
         </button>
       </div>

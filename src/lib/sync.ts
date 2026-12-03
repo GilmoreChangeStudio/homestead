@@ -43,7 +43,7 @@ export async function initAuth() {
 }
 
 export async function signUp(name: string, email: string, password: string) {
-  const user = await identity.signup(email, password, { full_name: name })
+  const user = await identity.signup(email, password, name ? { full_name: name } : undefined)
   // With email confirmation on, signup returns an unconfirmed user and no session.
   const confirmed = !!(await identity.getUser())
   if (confirmed) setAuth({ user })
@@ -144,6 +144,18 @@ export async function joinFamily(code: string) {
 
 export async function createInvite(): Promise<{ code: string; expiresAt: number }> {
   return api('/api/family/invite', {})
+}
+
+export async function deleteAccount() {
+  await api('/api/family/delete-account', {})
+  await identity.logout().catch(() => undefined)
+  setAuth({ user: null })
+  store.reset()
+  try {
+    localStorage.clear()
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function leaveFamily() {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { live, store, uid, useStore } from '../lib/store'
 import {
   createFamily,
+  deleteAccount,
   createInvite,
   joinFamily,
   leaveFamily,
@@ -15,6 +16,7 @@ import {
 } from '../lib/sync'
 import type { Kid } from '../shared/model'
 import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
+import { PrivacySheet } from './Privacy'
 import { Sheet } from './ui'
 
 export const PENDING_JOIN = 'hs:join'
@@ -25,6 +27,7 @@ export function Household({ focus }: { focus?: string }) {
   const kids = useMemo(() => live(kidsMap).sort((a, b) => a.name.localeCompare(b.name)), [kidsMap])
   const [editing, setEditing] = useState<Kid | 'new' | null>(focus === 'kids' && kids.length === 0 ? 'new' : null)
   const [placeOpen, setPlaceOpen] = useState(focus === 'place')
+  const [privacy, setPrivacy] = useState(false)
 
   return (
     <div className="page">
@@ -39,7 +42,9 @@ export function Household({ focus }: { focus?: string }) {
             + Add
           </button>
         </div>
-        {kids.length === 0 && <div className="empty">No kids added yet.</div>}
+        {kids.length === 0 && (
+          <div className="empty">Optional. Add one to get an outfit pick for each kid. A nickname and an age range is all it takes.</div>
+        )}
         <ul className="rows">
           {kids.map((k) => (
             <li key={k.id} className="row" onClick={() => setEditing(k)} style={{ cursor: 'pointer' }}>
@@ -84,9 +89,15 @@ export function Household({ focus }: { focus?: string }) {
         </div>
       </section>
 
-      <p className="muted" style={{ fontSize: 12, textAlign: 'center', margin: '8px 0 24px' }}>
-        Weather by Open-Meteo.com
-      </p>
+      <div style={{ textAlign: 'center', margin: '4px 0 24px' }}>
+        <button className="textlink" onClick={() => setPrivacy(true)}>
+          🔒 What we keep and why
+        </button>
+        <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
+          Weather by Open-Meteo.com
+        </p>
+      </div>
+      {privacy && <PrivacySheet onClose={() => setPrivacy(false)} />}
 
       {editing && (
         <Sheet title={editing === 'new' ? 'Add a kid' : `Edit ${editing.name}`} onClose={() => setEditing(null)}>
@@ -220,6 +231,7 @@ function Members() {
   const [err, setErr] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [confirmLeave, setConfirmLeave] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const link = invite ? `${location.origin}/?join=${invite.code}` : ''
 
@@ -290,6 +302,10 @@ function Members() {
           Leave household
         </button>
       </div>
+      <button className="textlink" style={{ color: 'var(--muted)', paddingLeft: 0, fontSize: 14 }} onClick={() => setConfirmDelete(true)}>
+        Delete my account
+      </button>
+      {confirmDelete && <DeleteAccountSheet onClose={() => setConfirmDelete(false)} />}
       {confirmLeave && (
         <Sheet title="Leave this household?" onClose={() => setConfirmLeave(false)}>
           <p>The lists stay with everyone else in the household, and this phone starts fresh.</p>
@@ -309,6 +325,36 @@ function Members() {
         </Sheet>
       )}
     </section>
+  )
+}
+
+function DeleteAccountSheet({ onClose }: { onClose: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <Sheet title="Delete your account?" onClose={onClose}>
+      <p>
+        This removes your login and takes you out of your household. If you’re the last person in it, the household’s lists are
+        deleted too. It can’t be undone.
+      </p>
+      {err && <p className="error">{err}</p>}
+      <button
+        className="btn block"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            await deleteAccount()
+            onClose()
+          } catch (e) {
+            setErr((e as Error).message)
+            setBusy(false)
+          }
+        }}
+      >
+        Delete my account
+      </button>
+    </Sheet>
   )
 }
 
@@ -354,8 +400,8 @@ function AuthSheet({ onClose }: { onClose: () => void }) {
       >
         {mode === 'signup' && (
           <div className="field">
-            <label htmlFor="an">Your name</label>
-            <input id="an" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
+            <label htmlFor="an">What should your household call you? (optional)</label>
+            <input id="an" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" placeholder="e.g. Sam" maxLength={30} />
           </div>
         )}
         <div className="field">
@@ -400,7 +446,8 @@ function AuthSheet({ onClose }: { onClose: () => void }) {
         )}
       </div>
       <p className="muted" style={{ fontSize: 12, textAlign: 'center' }}>
-        Anything already on this phone comes with you into your household.
+        We use your email only to sign you in and reset your password. Anything already on this phone comes with you into your
+        household.
       </p>
     </Sheet>
   )

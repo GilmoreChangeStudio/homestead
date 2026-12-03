@@ -5,6 +5,8 @@ import { useAuth, useSyncStatus } from '../lib/sync'
 import { useForecast } from '../lib/useForecast'
 import { describe, hourLabel, toUnit, weatherEmoji, type Forecast } from '../lib/weather'
 import type { Kid, Todo } from '../shared/model'
+import { KidEditor } from './Pickers'
+import { Sheet } from './ui'
 import { Check, dueLabel, todayStr } from './ui'
 
 export type Go = (tab: 'today' | 'lists' | 'notes' | 'home', sub?: string) => void
@@ -89,7 +91,7 @@ export function Today({ go }: { go: Go }) {
 
       <div className="stack">
         <WeatherCard forecast={forecast} error={error} units={units} hasPlace={!!settings.place} go={go} />
-        <DressCard kids={kids} forecast={forecast} defaultTomorrow={evening} go={go} />
+        <DressCard kids={kids} forecast={forecast} defaultTomorrow={evening} />
         <TodoCard todos={todos} go={go} />
 
         <section className="card" onClick={() => go('lists', 'groceries')} style={{ cursor: 'pointer' }}>
@@ -190,8 +192,29 @@ function WeatherCard({ forecast, error, units, hasPlace, go }: { forecast: Forec
   )
 }
 
-function DressCard({ kids, forecast, defaultTomorrow, go }: { kids: Kid[]; forecast: Forecast | null; defaultTomorrow: boolean; go: Go }) {
+const HIDE_KID_PROMPT = 'homestead:hideKidPrompt'
+const EVERYONE: Kid = { id: 'everyone', updatedAt: 0, name: 'Everyone', ageGroup: 'kid', runsCold: false, color: '#8a7a68' }
+
+function DressCard({ kids, forecast, defaultTomorrow }: { kids: Kid[]; forecast: Forecast | null; defaultTomorrow: boolean }) {
   const [tomorrow, setTomorrow] = useState(defaultTomorrow)
+  const [adding, setAdding] = useState(false)
+  const [hidePrompt, setHidePrompt] = useState(() => {
+    try {
+      return localStorage.getItem(HIDE_KID_PROMPT) === '1'
+    } catch {
+      return false
+    }
+  })
+  const dismiss = () => {
+    setHidePrompt(true)
+    try {
+      localStorage.setItem(HIDE_KID_PROMPT, '1')
+    } catch {
+      /* ignore */
+    }
+  }
+  // With no kids added, give one general pick so the card is useful right away.
+  const people = kids.length ? kids : [EVERYONE]
   const cond = forecast ? summarize(tomorrow ? forecast.tomorrowHours : forecast.hours) : null
   // After the school-day window the "today" summary can be partial; fall back to tomorrow.
   const showToggle = !!forecast?.tomorrowHours.length
@@ -211,27 +234,24 @@ function DressCard({ kids, forecast, defaultTomorrow, go }: { kids: Kid[]; forec
           </div>
         )}
       </div>
-      {!kids.length ? (
-        <>
-          <p className="empty">Add your kids and The Homestead will tell you what each one should wear, based on the forecast.</p>
-          <button className="btn" onClick={() => go('home', 'kids')}>
-            Add kids
-          </button>
-        </>
-      ) : !cond ? (
+      {!cond ? (
         <p className="empty">{forecast ? 'Forecast for that day isn’t ready yet.' : 'Waiting on the forecast…'}</p>
       ) : (
         <div className="kids">
           {tomorrow && <div className="muted" style={{ fontSize: 14 }}>Lay these out tonight.</div>}
-          {kids.map((k) => {
+          {people.map((k) => {
             const o = outfitFor(k, cond)
             return (
               <article key={k.id} className="kid" style={{ ['--kid' as string]: k.color }}>
                 <div className="kid-top">
-                  <span className="avatar" aria-hidden>
-                    {k.name.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="kid-name">{k.name}</span>
+                  {kids.length > 0 && (
+                    <>
+                      <span className="avatar" aria-hidden>
+                        {k.name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="kid-name">{k.name}</span>
+                    </>
+                  )}
                   <span className="kid-head">{o.headline}</span>
                 </div>
                 <div className="chips">
@@ -253,6 +273,33 @@ function DressCard({ kids, forecast, defaultTomorrow, go }: { kids: Kid[]; forec
             )
           })}
         </div>
+      )}
+      {!kids.length && !hidePrompt && (
+        <div className="soft-prompt">
+          <div>
+            <b>Want a pick for each kid?</b>
+            <div className="muted">Just an age range. A nickname is optional, and it stays private to your household.</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button className="btn small" onClick={() => setAdding(true)}>
+              Add a kid
+            </button>
+            <button className="btn small ghost" onClick={dismiss}>
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
+      {adding && (
+        <Sheet title="Add a kid" onClose={() => setAdding(false)}>
+          <KidEditor
+            index={kids.length}
+            onSave={(k) => {
+              store.upsert('kids', { ...k, id: uid(), updatedAt: 0 })
+              setAdding(false)
+            }}
+          />
+        </Sheet>
       )}
     </section>
   )
