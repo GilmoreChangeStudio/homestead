@@ -1,4 +1,3 @@
-import { getStore } from '@netlify/blobs'
 import { admin, getUser } from '@netlify/identity'
 import type { Config, Context } from '@netlify/functions'
 import {
@@ -19,12 +18,52 @@ import {
 import { allowedChanges, canManage, roleOf, viewFor } from '../../src/shared/access.ts'
 import { activityFrom, type ActivityEntry } from '../../src/shared/activity.ts'
 import { cleanPrefs, cleanSub, getPush, pushKey, recordActivity, savePush, sendTo } from '../lib/push.ts'
+import { cleanWrap, keyViewFor, sanitizeSealed, scopeOf } from '../../src/shared/envelope.ts'
+import { db } from '../lib/db.ts'
 
 // Household data lives in Netlify Blobs, one JSON document per family.
 // Writes are guarded by ETag (compare-and-swap) and merged per item, so two
 // phones editing at once both keep their changes.
+//
+// A household can be "locked" (end-to-end encrypted). Then every item is a
+// sealed envelope: this server merges them by id and time but cannot read
+// them, and it refuses anything readable. See src/shared/envelope.ts.
 
-const db = () => getStore({ name: 'homestead', consistency: 'strong' })
+/** Clients that understand locked households send this header. */
+const CLIENT_VERSION = 2
+
+/** One person's account key, kept sealed: only their phones or recovery code open it. */
+interface Vault {
+  pub: JsonWebKey
+  fp: string
+  privEnc: string // their private key, sealed with their account secret
+  recovery: string // their account secret, sealed with their recovery code
+  createdAt: number
+}
+
+/** A new phone asking one of the person's other phones for their account secret. */
+interface PairRequest {
+  id: string
+  pub: JsonWebKey // the new phone's one-time key
+  at: number
+  box?: string // the account secret, sealed to `pub` by the approving phone
+}
+const PAIR_TTL = 10 * 60_000
+
+const B64 = /^[A-Za-z0-9+/=]+$/
+const B64URL = /^[A-Za-z0-9_-]+$/
+function cleanPub(v: unknown): JsonWebKey | null {
+  if (!v || typeof v !== 'object') return null
+  const k = v as Record<string, unknown>
+  if (typeof k.x !== 'string' || typeof k.y !== 'string' || k.x.length > 64 || k.y.length > 64 || !B64URL.test(k.x) || !B64URL.test(k.y)) return null
+  return { kty: 'EC', crv: 'P-256', x: k.x, y: k.y }
+}
+const cleanB64 = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max && B64.test(v) ? v : null)
+
+async function fingerprint(jwk: JsonWebKey): Promise<string> {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${jwk.x}.${jwk.y}`)))
+  return btoa(String.fromCharCode(...h.subarray(0, 12))).replace(/=+$/, '')
+}
 
 interface UserLink {
   familyId: string
@@ -51,6 +90,20 @@ function stamp(changes: Partial<HouseholdData>, by: string): Partial<HouseholdDa
     if (map) (out as Record<string, unknown>)[c] = Object.fromEntries(Object.entries(map).map(([id, item]) => [id, { ...item, by }]))
   }
   return out
+}
+
+const sealed = (v: unknown) => sanitizeSealed(v)
+const cleanSealedName = (v: unknown) => (typeof v === 'string' && v.length <= 600 && /^[a-zA-Z]+\.\d+\|[A-Za-z0-9+/=]+$/.test(v) ? v : null)
+
+/** Take someone out of a household, along with their copy of its keys. */
+function dropMember(doc: FamilyDoc, userId: string): FamilyDoc {
+  const next = { ...doc, members: doc.members.filter((m) => m.userId !== userId) }
+  if (doc.keys) {
+    const { [userId]: _gone, ...wraps } = doc.keys.wraps
+    void _gone
+    next.keys = { ...doc.keys, wraps }
+  }
+  return next
 }
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
@@ -106,19 +159,35 @@ export default async (req: Request, context: Context) => {
   const memberName = (user.name || user.email?.split('@')[0] || 'Member').slice(0, 40)
 
   const me = (doc: FamilyDoc) => doc.members.find((m) => m.userId === user.id)
-  // Everything sent back is trimmed to what this person may see.
-  const reply = (doc: FamilyDoc | null) => {
-    const m = doc && me(doc)
-    return json({ family: doc && m ? viewFor(doc, m) : null })
+  const vaultOf = async (id: string) => (await db().get(`vault/${id}`, { type: 'json' })) as Vault | null
+  const pending = async () => {
+    const p = (await db().get(`pair/${user.id}`, { type: 'json' })) as PairRequest | null
+    return p && !p.box && Date.now() - p.at < PAIR_TTL ? { id: p.id, pub: p.pub, at: p.at } : null
   }
+  // Everything sent back is trimmed to what this person may see.
+  const reply = async (doc: FamilyDoc | null, extra: Record<string, unknown> = {}) => {
+    const m = doc && me(doc)
+    if (!doc || !m) return json({ family: null, ...extra })
+    const { keys, ...view } = viewFor(doc, m)
+    return json({ family: { ...view, keys: keys ? keyViewFor(keys, user.id) : undefined }, pair: await pending(), ...extra })
+  }
+  // Phones from before locking can't read sealed items, so they're asked to update first.
+  const modern = Number(req.headers.get('x-homestead-client') || 0) >= CLIENT_VERSION
 
   switch (action) {
     case 'sync': {
-      if (!link) return json({ family: null })
+      if (!link) return json({ family: null, pair: await pending() })
+      const cur = await readFamily(link.familyId)
+      if (cur?.doc.encrypted && !modern) return fail('Please update the app (close it and open it again).', 426)
+      const sealedChanges = sealed(body.changes)
       let activity: ActivityEntry[] = []
       const family = await mutateFamily(link.familyId, (doc) => {
         const m = me(doc)
         if (!m) return doc
+        if (doc.encrypted) {
+          // Notifications for locked households are written on the phone (coming in a later step).
+          return mergeHousehold(doc, stamp(allowedChanges(doc, m, sealedChanges), user.id))
+        }
         const ok = stamp(allowedChanges(doc, m, changes), user.id)
         activity = doc.members.length > 1 ? activityFrom(doc, ok, user.id) : []
         return mergeHousehold(doc, ok)
@@ -134,16 +203,26 @@ export default async (req: Request, context: Context) => {
     case 'create': {
       if (link && (await readFamily(link.familyId))) return fail('You are already in a household', 409)
       const name = String(body.name || '').trim().slice(0, 60) || `${memberName}'s household`
-      const id = uid()
+      const id = typeof body.id === 'string' && /^[a-z0-9]{16}$/.test(body.id) ? body.id : uid()
+      const vault = await vaultOf(user.id)
+      const founder: Member = { userId: user.id, name: memberName, email: user.email, joinedAt: Date.now(), role: 'household' }
+      if (vault) Object.assign(founder, { pub: vault.pub, fp: vault.fp })
       const base: FamilyDoc = {
         id,
         name,
         createdAt: Date.now(),
-        members: [{ userId: user.id, name: memberName, email: user.email, joinedAt: Date.now(), role: 'household' }],
+        members: [founder],
         ...emptyCollections(),
         settings: defaultSettings(),
       }
-      const family = mergeHousehold(base, changes)
+      let family: FamilyDoc
+      if (body.encrypted) {
+        // Locked from the start: the founder's phone made the keys and sealed everything.
+        const wrap = cleanWrap(body.wrap)
+        const nameEnc = cleanSealedName(body.nameEnc)
+        if (!vault || !wrap || wrap.fp !== vault.fp || !nameEnc) return fail('Your phone’s keys aren’t set up yet', 400)
+        family = mergeHousehold({ ...base, name: '', encrypted: true, nameEnc, keys: { epoch: wrap.epoch, wraps: { [user.id]: wrap } } }, sealed(body.changes))
+      } else family = mergeHousehold(base, changes)
       await db().setJSON(`families/${id}`, family, { onlyIfNew: true })
       await db().setJSON(`users/${user.id}`, { familyId: id } satisfies UserLink)
       return reply(family)
@@ -174,13 +253,17 @@ export default async (req: Request, context: Context) => {
       if (link && link.familyId !== invite.familyId && (await readFamily(link.familyId)))
         return fail('Leave your current household before joining another', 409)
       const role: Role = invite.role ?? 'household'
+      const vault = await vaultOf(user.id)
       const family = await mutateFamily(invite.familyId, (doc) => {
         if (me(doc)) return doc // already a member: keep their current role
         const member: Member = { userId: user.id, name: memberName, email: user.email, joinedAt: Date.now(), role }
         if (role === 'helper') member.sections = invite.sections ?? []
+        if (vault) Object.assign(member, { pub: vault.pub, fp: vault.fp })
         const next = { ...doc, members: [...doc.members, member] }
         // Household members bring their lists and kids along. Helpers bring nothing.
-        if (role === 'helper') return next
+        // In a locked household they can't seal anything yet: their phone sends it
+        // once someone in the household shares the keys with them.
+        if (role === 'helper' || doc.encrypted) return next
         const { settings: _ignored, ...lists } = changes
         void _ignored
         return mergeHousehold(next, lists)
@@ -192,7 +275,7 @@ export default async (req: Request, context: Context) => {
 
     case 'leave': {
       if (!link) return json({ family: null })
-      const family = await mutateFamily(link.familyId, (doc) => ({ ...doc, members: doc.members.filter((m) => m.userId !== user.id) }))
+      const family = await mutateFamily(link.familyId, (doc) => dropMember(doc, user.id))
       if (family && orphaned(family)) await closeFamily(family)
       await db().delete(`users/${user.id}`)
       return json({ family: null })
@@ -206,9 +289,11 @@ export default async (req: Request, context: Context) => {
       const family = await mutateFamily(link.familyId, (doc) => {
         const m = me(doc)
         if (!m) return doc
+        const nameEnc = cleanSealedName(body.nameEnc)
         return {
           ...doc,
-          name: houseName && canManage(m) ? houseName : doc.name,
+          name: doc.encrypted ? '' : houseName && canManage(m) ? houseName : doc.name,
+          nameEnc: doc.encrypted && nameEnc && canManage(m) ? nameEnc : doc.nameEnc,
           members: myName ? doc.members.map((x) => (x.userId === user.id ? { ...x, name: myName } : x)) : doc.members,
         }
       })
@@ -225,7 +310,7 @@ export default async (req: Request, context: Context) => {
         if (!canManage(me(doc))) return ((error = 'Only household members can do that'), doc)
         const target = doc.members.find((m) => m.userId === targetId)
         if (!target) return ((error = 'That person isn’t in the household'), doc)
-        if (action === 'remove-member') return { ...doc, members: doc.members.filter((m) => m.userId !== targetId) }
+        if (action === 'remove-member') return dropMember(doc, targetId)
         const role: Role = body.role === 'household' ? 'household' : 'helper'
         const updated: Member = { ...target, role, sections: role === 'helper' ? cleanSections(body.sections) : undefined }
         return { ...doc, members: doc.members.map((m) => (m.userId === targetId ? updated : m)) }
@@ -270,16 +355,132 @@ export default async (req: Request, context: Context) => {
       // Remove this person from their household (and the household itself if
       // they were the last member), then delete the login.
       if (link) {
-        const family = await mutateFamily(link.familyId, (doc) => ({
-          ...doc,
-          members: doc.members.filter((m) => m.userId !== user.id),
-        })).catch(() => null)
+        const family = await mutateFamily(link.familyId, (doc) => dropMember(doc, user.id)).catch(() => null)
         if (family && orphaned(family)) await closeFamily(family)
         await db().delete(`users/${user.id}`)
       }
       await db().delete(pushKey(user.id))
+      await db().delete(`vault/${user.id}`)
+      await db().delete(`pair/${user.id}`)
       await admin.deleteUser(user.id)
       return json({ deleted: true })
+    }
+
+    // ---- End-to-end encryption ----
+    case 'vault': {
+      return json({ vault: await vaultOf(user.id) })
+    }
+
+    case 'vault-create': {
+      // Make (or, after "start over", replace) this person's account key.
+      const pub = cleanPub(body.pub)
+      const privEnc = cleanB64(body.privEnc, 2000)
+      const recovery = cleanB64(body.recovery, 500)
+      if (!pub || !privEnc || !recovery) return fail('Those keys don’t look right', 400)
+      const vault: Vault = { pub, fp: await fingerprint(pub), privEnc, recovery, createdAt: Date.now() }
+      if (body.replace === true) await db().setJSON(`vault/${user.id}`, vault)
+      else {
+        const { modified } = await db().setJSON(`vault/${user.id}`, vault, { onlyIfNew: true })
+        if (!modified) return fail('This account already has keys', 409)
+      }
+      if (link) await mutateFamily(link.familyId, (doc) => ({ ...doc, members: doc.members.map((m) => (m.userId === user.id ? { ...m, pub, fp: vault.fp } : m)) })).catch(() => null)
+      const family = link ? await readFamily(link.familyId) : null
+      return reply(family?.doc ?? null, { vault })
+    }
+
+    case 'pair-start': {
+      const pub = cleanPub(body.pub)
+      if (!pub) return fail('That phone’s key doesn’t look right', 400)
+      const p: PairRequest = { id: uid(), pub, at: Date.now() }
+      await db().setJSON(`pair/${user.id}`, p)
+      return json({ id: p.id })
+    }
+
+    case 'pair-status': {
+      const p = (await db().get(`pair/${user.id}`, { type: 'json' })) as PairRequest | null
+      if (!p || p.id !== body.id || Date.now() - p.at > PAIR_TTL) return json({ state: 'gone' })
+      if (!p.box) return json({ state: 'waiting' })
+      await db().delete(`pair/${user.id}`)
+      return json({ state: 'approved', box: p.box })
+    }
+
+    case 'pair-approve':
+    case 'pair-cancel': {
+      const cur = await db().getWithMetadata(`pair/${user.id}`, { type: 'json' })
+      const p = cur?.data as PairRequest | undefined
+      if (!cur || !p || p.id !== body.id) return json({ ok: false })
+      if (action === 'pair-cancel') {
+        await db().delete(`pair/${user.id}`)
+        return json({ ok: true })
+      }
+      const box = cleanB64(body.box, 1000)
+      if (!box) return fail('That approval doesn’t look right', 400)
+      await db().setJSON(`pair/${user.id}`, { ...p, box } satisfies PairRequest, { onlyIfMatch: cur.etag })
+      return json({ ok: true })
+    }
+
+    case 'lock': {
+      // Turn an existing household into a locked one. The phone sends every item
+      // sealed; the readable copy is replaced in the same write. Other people's
+      // "Just me" items stay as they are until their own phone seals them.
+      if (!link) return fail('Not in a household', 400)
+      const vault = await vaultOf(user.id)
+      const wrap = cleanWrap(body.wrap)
+      const nameEnc = cleanSealedName(body.nameEnc)
+      if (!vault || !wrap || wrap.fp !== vault.fp || !nameEnc) return fail('Your phone’s keys aren’t set up yet', 400)
+      const incoming = sealed(body.changes)
+      let error = ''
+      const family = await mutateFamily(link.familyId, (doc) => {
+        const m = me(doc)
+        if (!canManage(m)) return ((error = 'Only household members can lock the household'), doc)
+        if (doc.encrypted) return ((error = 'Already locked'), doc)
+        const next: FamilyDoc = { ...doc, encrypted: true, name: '', nameEnc, keys: { epoch: wrap.epoch, wraps: { [user.id]: wrap } } }
+        for (const c of COLLECTIONS) {
+          const have = doc[c] as Record<string, { updatedAt: number; ownerOnly?: string }>
+          const got = (incoming[c] ?? {}) as Record<string, { updatedAt: number }>
+          const map: Record<string, unknown> = {}
+          for (const [id, item] of Object.entries(have)) {
+            if (item.ownerOnly && item.ownerOnly !== user.id) {
+              map[id] = item // someone else's private item: their phone seals it
+              continue
+            }
+            // Something changed since this phone last synced: don't lose it, have the phone try again.
+            if (!got[id] || got[id].updatedAt < item.updatedAt) return ((error = 'stale'), doc)
+          }
+          for (const [id, env] of Object.entries(got)) map[id] = env
+          ;(next as unknown as Record<string, unknown>)[c] = map
+        }
+        if (!incoming.settings) return ((error = 'stale'), doc)
+        next.settings = incoming.settings
+        next.members = doc.members.map((x) => (x.userId === user.id ? { ...x, pub: vault.pub, fp: vault.fp } : x))
+        return next
+      })
+      if (error === 'stale') return fail('Something changed while locking. Trying again…', 409)
+      if (error) return fail(error, 403)
+      await db().delete(`pending/${link.familyId}`).catch(() => undefined)
+      return reply(family)
+    }
+
+    case 'share': {
+      // A household member's phone hands the keys to other members (sealed to each person).
+      if (!link) return fail('Not in a household', 400)
+      const incoming = body.wraps && typeof body.wraps === 'object' ? (body.wraps as Record<string, unknown>) : {}
+      let error = ''
+      const family = await mutateFamily(link.familyId, (doc) => {
+        if (!doc.encrypted || !doc.keys) return ((error = 'This household isn’t locked'), doc)
+        if (!canManage(me(doc))) return ((error = 'Only household members can share keys'), doc)
+        const wraps = { ...doc.keys.wraps }
+        for (const [userId, raw] of Object.entries(incoming).slice(0, 20)) {
+          const target = doc.members.find((m) => m.userId === userId)
+          const w = cleanWrap(raw)
+          if (!target || !w || w.fp !== target.fp || w.epoch !== doc.keys.epoch) continue
+          if (w.scope !== scopeOf(roleOf(target), target.sections)) continue
+          wraps[userId] = w
+        }
+        return { ...doc, keys: { ...doc.keys, wraps } }
+      })
+      if (error) return fail(error, 403)
+      return reply(family)
     }
 
     default:

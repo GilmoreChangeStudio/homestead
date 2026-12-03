@@ -131,6 +131,8 @@ export interface Member {
   joinedAt: number
   role?: Role // missing means 'household' (members from before roles existed)
   sections?: HelperSection[]
+  pub?: JsonWebKey // this person's account key (public half), for sealing the household keys to them
+  fp?: string // short fingerprint of `pub`
 }
 
 export interface FamilyDoc extends HouseholdData {
@@ -138,6 +140,10 @@ export interface FamilyDoc extends HouseholdData {
   name: string
   members: Member[]
   createdAt: number
+  /** Locked with end-to-end encryption: items are sealed envelopes (see envelope.ts). */
+  encrypted?: boolean
+  nameEnc?: string // the household's name, sealed with the "common" key
+  keys?: { epoch: number; wraps: Record<string, { fp: string; scope: string; box: string; epoch: number }> }
 }
 
 export const emptyCollections = (): Collections => ({

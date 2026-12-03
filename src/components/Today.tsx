@@ -87,7 +87,7 @@ export function Today({ go }: { go: Go }) {
     <>
       <header className={`hero${hero.night ? ' night' : ''}`} style={{ ['--hero' as string]: hero.bg }}>
         <div className="hero-top">
-          <span>{family?.name ?? 'The Homestead'}</span>
+          <span>{family?.name || 'The Homestead'}</span>
           {user && (
             <span className={`sync-dot ${sync}`} aria-live="polite">
               <i />

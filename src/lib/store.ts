@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { KeyView } from '../shared/envelope'
 import {
   COLLECTIONS,
   defaultSettings,
@@ -16,9 +17,19 @@ import {
 // Local-first store: everything is saved on the device immediately, and synced
 // to the household when someone is signed in. Works offline and without an account.
 
+export interface FamilyMeta {
+  id: string
+  name: string
+  members: Member[]
+  encrypted?: boolean
+  keys?: KeyView
+  /** Items this phone can't open yet, because nobody has shared the keys with it. */
+  locked?: number
+}
+
 export interface AppState extends HouseholdData {
   dirty: Record<string, true> // "collection:id" or "settings" waiting to sync
-  family?: { id: string; name: string; members: Member[] }
+  family?: FamilyMeta
   onboarded: boolean
   lastSyncAt?: number
 }
@@ -147,6 +158,18 @@ export const store = {
     }
     state = { ...merged, dirty, family, lastSyncAt: Date.now() }
     emit(false)
+  },
+  /** Mark everything on this phone as waiting to sync (joining a locked household). */
+  markAllDirty() {
+    const dirty: Record<string, true> = { ...state.dirty, settings: true }
+    for (const c of COLLECTIONS) for (const id of Object.keys(state[c])) dirty[`${c}:${id}`] = true
+    state = { ...state, dirty }
+    emit(false)
+  },
+  /** Put back an item that needs sealing again, without changing it. */
+  reseal(c: CollectionName, item: Base) {
+    state = { ...state, [c]: { ...state[c], [item.id]: item }, dirty: { ...state.dirty, [`${c}:${item.id}`]: true } }
+    emit(true)
   },
   /** Signing out keeps nothing from the household on this device. */
   reset() {

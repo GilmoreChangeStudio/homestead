@@ -1466,3 +1466,63 @@ body {
   padding-top: 12px;
   border-top: 1px solid var(--line, rgba(0, 0, 0, 0.06));
 }
+
+/* End-to-end encryption screens */
+.keys .center,
+p.center {
+  text-align: center;
+}
+.keys .grow.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.code.recovery {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: center;
+  gap: 6px 14px;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+  padding: 16px 12px;
+  user-select: all;
+}
+.code.big {
+  font-size: 34px;
+  letter-spacing: 0.16em;
+}
+.row-btns {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.input.mono,
+textarea.input.mono {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  width: 100%;
+  resize: none;
+}
+.lock-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--sage) 14%, var(--surface));
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+.lock-note.waiting {
+  background: color-mix(in srgb, var(--marigold) 18%, var(--surface));
+}
+.lock-note b {
+  color: var(--ink);
+}
+.sub.key-note {
+  color: var(--terracotta);
+}

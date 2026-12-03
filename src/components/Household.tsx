@@ -28,6 +28,7 @@ import { scheduleOf } from '../lib/day'
 import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
 import { Sheet } from './ui'
+import { LockCard, memberKeyNote } from './Keys'
 
 export const PENDING_JOIN = 'hs:join'
 
@@ -307,9 +308,11 @@ function Members() {
   const sorted = [...family.members].sort((a, b) => Number(roleOf(a) === 'helper') - Number(roleOf(b) === 'helper') || a.joinedAt - b.joinedAt)
 
   return (
+    <>
+    <LockCard canManage={access.manage} />
     <section className="card">
       <div className="card-head">
-        <h2>{family.name}</h2>
+        <h2>{family.name || 'Your household'}</h2>
         <div style={{ display: 'flex', gap: 14 }}>
           <button className="link" onClick={() => setRenaming(true)}>
             Edit
@@ -337,6 +340,7 @@ function Members() {
               <b>{m.name}</b>
               {mine && <span className="muted"> (you)</span>}
               <span className="sub">{helper ? `Helper · ${sectionSummary(m.sections)}` : 'Household'}</span>
+              {memberKeyNote(m, family) && <span className="sub key-note">{memberKeyNote(m, family)}</span>}
             </span>
             {canEdit && <span className="muted">›</span>}
           </div>
@@ -387,6 +391,7 @@ function Members() {
         </Sheet>
       )}
     </section>
+    </>
   )
 }
 

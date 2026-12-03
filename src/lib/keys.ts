@@ -1,0 +1,351 @@
+import { useSyncExternalStore } from 'react'
+import { keyNamesFor, needsKeys, scopeOf, type KeyView, type Wrap } from '../shared/envelope'
+import { roleOf } from '../shared/access'
+import type { Member } from '../shared/model'
+import { api } from './api'
+import {
+  b64,
+  fingerprint,
+  newKeyPair,
+  newRecoveryCode,
+  newRing,
+  newSecret,
+  openFrom,
+  openRing,
+  openWith,
+  pairingCode,
+  personalKey,
+  recoveryKey,
+  ringSubset,
+  sealRing,
+  sealTo,
+  sealWith,
+  unb64,
+  type Locks,
+  type Ring,
+} from './crypto'
+
+// This phone's keys.
+//
+// Each person has an account secret. It lives only on their phones (IndexedDB
+// here; the Keychain in the store app) and, sealed with their recovery code, on
+// the server. From it come their account key pair (household keys are sealed
+// to its public half) and their "Just me" key. Nothing here ever leaves the
+// phone readable.
+
+export interface VaultRecord {
+  pub: JsonWebKey
+  fp: string
+  privEnc: string
+  recovery: string
+}
+
+export type KeyStatus =
+  | 'off' // signed out
+  | 'loading'
+  | 'setup' // no account key yet: make one and show the recovery code
+  | 'confirm' // made, but the recovery code hasn't been confirmed as saved
+  | 'phone' // the account has keys, this phone doesn't: approve from another phone or type the code
+  | 'ready'
+  | 'error'
+
+export interface PairAsk {
+  id: string
+  pub: JsonWebKey
+  at: number
+}
+
+interface KeysState {
+  status: KeyStatus
+  userId?: string
+  fp?: string
+  code?: string // only while waiting to be confirmed
+  error?: string
+  pairAsk?: PairAsk | null // another phone of mine asking to be let in
+  shareAsks: Member[] // people whose phones need the household keys, waiting for my OK
+}
+
+let state: KeysState = { status: 'off', shareAsks: [] }
+const listeners = new Set<() => void>()
+const set = (patch: Partial<KeysState>) => {
+  state = { ...state, ...patch }
+  listeners.forEach((l) => l())
+}
+export const keysState = () => state
+export const useKeys = () =>
+  useSyncExternalStore(
+    (l) => (listeners.add(l), () => listeners.delete(l)),
+    () => state,
+  )
+
+// Held in memory only while the app is open.
+let secret: Uint8Array | null = null
+let priv: Uint8Array | null = null
+let pub: JsonWebKey | null = null
+let personal: Uint8Array | null = null
+const rings = new Map<string, Ring>() // sealed box -> opened ring
+
+// ---- Storage on this phone (IndexedDB) --------------------------------------
+
+const DB = 'homestead-keys'
+function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('k')
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const tx = req.result.transaction('k', mode)
+      const r = fn(tx.objectStore('k'))
+      r.onsuccess = () => resolve(r.result as T)
+      r.onerror = () => reject(r.error)
+    }
+  })
+}
+const local = {
+  get: <T>(k: string) => idb<T | undefined>('readonly', (s) => s.get(k)).catch(() => undefined),
+  set: (k: string, v: unknown) => idb('readwrite', (s) => s.put(v, k)),
+  del: (k: string) => idb('readwrite', (s) => s.delete(k)).catch(() => undefined),
+}
+const secretKey = (userId: string) => `secret:${userId}`
+const codeKey = (userId: string) => `code:${userId}`
+
+// ---- Account key ------------------------------------------------------------
+
+const privAad = (userId: string) => `vault:priv:${userId}`
+const recoveryAad = (userId: string) => `vault:recovery:${userId}`
+const pairAad = (userId: string) => `pair:${userId}`
+
+/** Try an account secret against the account's sealed private key. */
+async function unlock(userId: string, s: Uint8Array, vault: VaultRecord): Promise<boolean> {
+  try {
+    priv = await openWith(s, vault.privEnc, privAad(userId))
+  } catch {
+    return false
+  }
+  secret = s
+  pub = vault.pub
+  personal = await personalKey(s)
+  set({ fp: vault.fp })
+  return true
+}
+
+export async function initKeys(userId: string) {
+  if (state.userId === userId && state.status !== 'off' && state.status !== 'error') return
+  set({ status: 'loading', userId, error: undefined })
+  try {
+    const { vault } = await api<{ vault: VaultRecord | null }>('/api/family/vault', {})
+    const saved = await local.get<Uint8Array>(secretKey(userId))
+    if (!vault) return set({ status: 'setup' })
+    if (saved && (await unlock(userId, saved, vault))) {
+      const code = await local.get<string>(codeKey(userId))
+      return set(code ? { status: 'confirm', code } : { status: 'ready' })
+    }
+    set({ status: 'phone' })
+  } catch (e) {
+    set({ status: 'error', error: (e as Error).message })
+  }
+}
+
+/** Make this person's account key and recovery code. `replace` starts over after losing both. */
+export async function createAccountKey(replace = false) {
+  const userId = state.userId!
+  const s = newSecret()
+  const kp = await newKeyPair()
+  const code = newRecoveryCode()
+  const vault = {
+    pub: kp.pub,
+    privEnc: await sealWith(s, kp.priv, privAad(userId)),
+    recovery: await sealWith(await recoveryKey(code, userId), s, recoveryAad(userId)),
+    replace,
+  }
+  const res = await api<{ vault: VaultRecord }>('/api/family/vault-create', vault)
+  // Keep the code on this phone until the person confirms they saved it.
+  await local.set(secretKey(userId), s)
+  await local.set(codeKey(userId), code)
+  await unlock(userId, s, res.vault)
+  set({ status: 'confirm', code })
+}
+
+export async function confirmCodeSaved() {
+  if (state.userId) await local.del(codeKey(state.userId))
+  set({ status: 'ready', code: undefined })
+}
+
+/** Let this phone in with the recovery code. */
+export async function restoreWithCode(code: string): Promise<boolean> {
+  const userId = state.userId!
+  const { vault } = await api<{ vault: VaultRecord | null }>('/api/family/vault', {})
+  if (!vault) return false
+  let s: Uint8Array
+  try {
+    s = await openWith(await recoveryKey(code, userId), vault.recovery, recoveryAad(userId))
+  } catch {
+    return false
+  }
+  if (!(await unlock(userId, s, vault))) return false
+  await local.set(secretKey(userId), s)
+  set({ status: 'ready' })
+  return true
+}
+
+// ---- Approving a new phone --------------------------------------------------
+
+/** On the new phone: ask one of my other phones to let this one in. */
+export async function startPairing(onCode: (code: string) => void, signal: AbortSignal): Promise<boolean> {
+  const userId = state.userId!
+  const kp = await newKeyPair()
+  const { id } = await api<{ id: string }>('/api/family/pair-start', { pub: kp.pub })
+  onCode(await pairingCode(kp.pub))
+  while (!signal.aborted) {
+    await new Promise((r) => setTimeout(r, 3000))
+    if (signal.aborted) break
+    const res = await api<{ state: string; box?: string }>('/api/family/pair-status', { id }).catch(() => ({ state: 'waiting' }) as { state: string; box?: string })
+    if (res.state === 'gone') return false
+    if (res.state === 'approved' && res.box) {
+      const s = await openFrom(kp.priv, res.box, pairAad(userId))
+      const { vault } = await api<{ vault: VaultRecord | null }>('/api/family/vault', {})
+      if (!vault || !(await unlock(userId, s, vault))) return false
+      await local.set(secretKey(userId), s)
+      set({ status: 'ready' })
+      return true
+    }
+  }
+  await api('/api/family/pair-cancel', { id }).catch(() => undefined)
+  return false
+}
+
+export const codeForAsk = (ask: PairAsk) => pairingCode(ask.pub)
+
+/** On a phone that's already in: let the new phone in. */
+export async function approvePairing(ask: PairAsk) {
+  if (!secret || !state.userId) throw new Error('This phone isn’t unlocked')
+  const box = await sealTo(ask.pub, secret, pairAad(state.userId))
+  await api('/api/family/pair-approve', { id: ask.id, box })
+  set({ pairAsk: null })
+}
+
+export async function denyPairing(ask: PairAsk) {
+  await api('/api/family/pair-cancel', { id: ask.id }).catch(() => undefined)
+  set({ pairAsk: null })
+}
+
+/** The server tells every sync about a pending request from a new phone. */
+export function notePairAsk(ask: PairAsk | null | undefined, mine?: string) {
+  const next = ask && ask.id !== mine ? ask : null
+  if (state.status !== 'ready') return
+  if ((next?.id ?? null) !== (state.pairAsk?.id ?? null)) set({ pairAsk: next })
+}
+
+// ---- Household keys ---------------------------------------------------------
+
+export const keysReady = () => state.status === 'ready' && !!secret && !!priv
+
+export async function ringFor(familyId: string, view?: KeyView): Promise<Ring | null> {
+  const box = view?.mine?.box
+  if (!box || !priv || !state.userId) return null
+  const hit = rings.get(box)
+  if (hit) return hit
+  try {
+    const ring = await openRing(priv, box, familyId, state.userId)
+    rings.set(box, ring)
+    return ring
+  } catch {
+    return null
+  }
+}
+
+export async function locksFor(familyId: string, view?: KeyView): Promise<Locks | null> {
+  if (!personal || !state.userId) return null
+  return { ring: await ringFor(familyId, view), personal, userId: state.userId }
+}
+
+/** Locks for a brand-new ring (creating or locking a household). */
+export function locksWith(ring: Ring): Locks {
+  return { ring, personal: personal!, userId: state.userId! }
+}
+
+export { newRing }
+
+/** My own copy of a ring, sealed to my account key. */
+export async function myWrap(ring: Ring, familyId: string): Promise<Wrap> {
+  trust(familyId, [{ userId: state.userId!, fp: state.fp } as Member])
+  return { fp: state.fp!, scope: 'household', epoch: ring.epoch, box: await sealRing(ring, pub!, familyId, state.userId!) }
+}
+
+/** Seal the right part of the ring for each of these members. */
+export async function wrapsFor(ring: Ring, familyId: string, members: Member[]): Promise<Record<string, Wrap>> {
+  const out: Record<string, Wrap> = {}
+  for (const m of members) {
+    if (!m.pub || !m.fp || (await fingerprint(m.pub)) !== m.fp) continue
+    const role = roleOf(m)
+    const part = ringSubset(ring, keyNamesFor(role, m.sections))
+    out[m.userId] = { fp: m.fp, scope: scopeOf(role, m.sections), epoch: ring.epoch, box: await sealRing(part, m.pub, familyId, m.userId) }
+  }
+  return out
+}
+
+// Account keys this phone's person has said yes to, so a changed key always asks
+// again. Kept on the phone, not taken from the server, so the server can't vouch for a key.
+const trustKey = (familyId: string) => `hs:trusted:${familyId}`
+function trusted(familyId: string): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(trustKey(familyId)) || '[]'))
+  } catch {
+    return new Set()
+  }
+}
+function trust(familyId: string, members: Member[]) {
+  const t = trusted(familyId)
+  for (const m of members) if (m.fp) t.add(`${m.userId}:${m.fp}`)
+  try {
+    localStorage.setItem(trustKey(familyId), JSON.stringify([...t]))
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * After a sync, a household member's phone checks who still needs the keys.
+ * Someone this phone already said yes to (same account key) whose access
+ * changed is handled quietly. A new person, or a changed account key, needs a tap.
+ */
+export async function reviewShares(familyId: string, members: Member[], view: KeyView | undefined, me: Member | undefined) {
+  if (!view || !me || roleOf(me) !== 'household' || !keysReady()) return
+  const ring = await ringFor(familyId, view)
+  if (!ring) return
+  const need = needsKeys(members, view, roleOf).filter((m) => m.userId !== me.userId)
+  const ok = trusted(familyId)
+  const quiet = need.filter((m) => ok.has(`${m.userId}:${m.fp}`))
+  const ask = need.filter((m) => !ok.has(`${m.userId}:${m.fp}`))
+  if (quiet.length) await api('/api/family/share', { wraps: await wrapsFor(ring, familyId, quiet) }).catch(() => undefined)
+  const same = ask.map((m) => `${m.userId}:${m.fp}`).join() === state.shareAsks.map((m) => `${m.userId}:${m.fp}`).join()
+  if (!same) set({ shareAsks: ask })
+}
+
+export async function shareWith(familyId: string, view: KeyView | undefined, members: Member[]) {
+  const ring = await ringFor(familyId, view)
+  if (!ring) throw new Error('This phone doesn’t have the household keys')
+  const res = await api('/api/family/share', { wraps: await wrapsFor(ring, familyId, members) })
+  trust(familyId, members)
+  set({ shareAsks: state.shareAsks.filter((m) => !members.some((x) => x.userId === m.userId)) })
+  return res
+}
+
+export function dismissShare(m: Member) {
+  set({ shareAsks: state.shareAsks.filter((x) => x.userId !== m.userId) })
+}
+
+/** Signing out takes this phone's keys with it. */
+export async function forgetKeys() {
+  if (state.userId) {
+    await local.del(secretKey(state.userId))
+    await local.del(codeKey(state.userId))
+  }
+  secret = priv = personal = null
+  pub = null
+  rings.clear()
+  state = { status: 'off', shareAsks: [] }
+  listeners.forEach((l) => l())
+}
+
+export { b64, unb64 }
