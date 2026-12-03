@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Place } from '../shared/model'
 import { fetchForecast, type Forecast } from './weather'
+import { REFRESH_EVENT } from './refresh'
 
 const CACHE = 'homestead:forecast'
 const FRESH = 30 * 60 * 1000
@@ -46,9 +47,12 @@ export function useForecast(place?: Place) {
     void load()
     const onVis = () => document.visibilityState === 'visible' && void load()
     document.addEventListener('visibilitychange', onVis)
+    const onRefresh = () => void load(true)
+    window.addEventListener(REFRESH_EVENT, onRefresh)
     return () => {
       cancelled = true
       document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener(REFRESH_EVENT, onRefresh)
     }
   }, [place?.lat, place?.lon]) // eslint-disable-line react-hooks/exhaustive-deps
 

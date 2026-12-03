@@ -10,7 +10,8 @@ import type { Grocery, Kid, Settings, Todo } from '../shared/model'
 import { KidEditor } from './Pickers'
 import { useAccess } from '../lib/access'
 import { dinnerLabel } from '../lib/meals'
-import { PlanSheet } from './Dinners'
+import { CookTag, PlanSheet, planDinner } from './Dinners'
+import { siteName } from '../lib/meals'
 import { ComingUpCard } from './ComingUp'
 import { eventLine, kindEmoji } from '../lib/events'
 import type { HomeEvent } from '../shared/model'
@@ -736,7 +737,18 @@ function DinnerCard({ date, when, go }: { date: string; when: 'today' | 'tomorro
           </span>
           <span>{label.name}</span>
         </button>
-      ) : (
+      ) : null}
+      {label && (label.cook || label.recipeUrl) && (
+        <div className="dinner-meta">
+          {label.cook && <CookTag userId={label.cook} />}
+          {label.recipeUrl && (
+            <a href={label.recipeUrl} target="_blank" rel="noopener noreferrer" className="link">
+              📖 Recipe <span className="muted">· {siteName(label.recipeUrl)}</span>
+            </a>
+          )}
+        </div>
+      )}
+      {label ? null : (
         <>
           <h2 style={{ margin: '0 0 10px' }}>What’s for dinner?</h2>
           {favorites.length ? (
@@ -746,7 +758,7 @@ function DinnerCard({ date, when, go }: { date: string; when: 'today' | 'tomorro
                   key={m.id}
                   className="chip pick"
                   onClick={() => {
-                    store.upsert('plan', { id: date, updatedAt: plan[date]?.updatedAt ?? 0, mealId: m.id })
+                    planDinner(date, { mealId: m.id })
                     setSheet({ pick: m.id })
                   }}
                 >

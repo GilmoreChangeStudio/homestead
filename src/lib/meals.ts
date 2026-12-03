@@ -61,11 +61,37 @@ export const parseIngredients = (text: string) =>
     .slice(0, 40)
 
 /** What's planned for a date, as a display label. */
-export function dinnerLabel(date: string, plan: Record<string, PlanDay>, meals: Record<string, Meal>): { emoji: string; name: string } | null {
+export function dinnerLabel(
+  date: string,
+  plan: Record<string, PlanDay>,
+  meals: Record<string, Meal>,
+): { emoji: string; name: string; recipeUrl?: string; cook?: string } | null {
   const p = plan[date]
   if (!p || p.deleted) return null
   const meal = p.mealId ? meals[p.mealId] : undefined
-  if (meal && !meal.deleted) return { emoji: meal.emoji || '🍽️', name: meal.name }
-  if (p.text) return { emoji: '🍽️', name: p.text }
+  if (meal && !meal.deleted) return { emoji: meal.emoji || '🍽️', name: meal.name, recipeUrl: safeUrl(meal.recipeUrl), cook: p.cook }
+  if (p.text) return { emoji: '🍽️', name: p.text, cook: p.cook }
   return null
+}
+
+/** Only real web links; anything else is ignored rather than rendered. */
+export function safeUrl(raw?: string): string | undefined {
+  const s = raw?.trim()
+  if (!s) return undefined
+  const withScheme = /^https?:\/\//i.test(s) ? s : /^[\w-]+(\.[\w-]+)+(\/|$)/.test(s) ? `https://${s}` : ''
+  try {
+    const u = new URL(withScheme)
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** "pinterest.com" from a recipe link, for a friendly label. */
+export const siteName = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^(www|m|pin)\./, '')
+  } catch {
+    return 'recipe'
+  }
 }

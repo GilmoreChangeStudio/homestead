@@ -9,6 +9,7 @@ import { Icon } from './components/ui'
 import { store, useStore } from './lib/store'
 import { useAuth } from './lib/sync'
 import { useAccess } from './lib/access'
+import { usePullToRefresh } from './lib/refresh'
 
 type Tab = 'today' | 'lists' | 'notes' | 'home'
 
@@ -17,6 +18,7 @@ export default function App() {
   const family = useStore((s) => s.family)
   const { user } = useAuth()
   const access = useAccess()
+  const pull = usePullToRefresh()
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<string | undefined>()
   // Home-screen shortcuts open the app at /?add=grocery (or todo, note).
@@ -58,7 +60,16 @@ export default function App() {
 
   return (
     <div className="app">
-      <div key={`${tab}:${sub ?? ''}`}>
+      <div
+        className={`ptr${pull.busy ? ' busy' : ''}${pull.ready ? ' ready' : ''}`}
+        style={{ transform: `translate(-50%, ${pull.pull - 48}px)`, opacity: Math.min(1, pull.pull / 50) }}
+        aria-hidden={!pull.busy}
+        role="status"
+      >
+        <span className="ptr-icon">↻</span>
+        {pull.busy && <span className="sr-only">Refreshing</span>}
+      </div>
+      <div key={`${tab}:${sub ?? ''}`} style={pull.pull ? { transform: `translateY(${pull.pull * 0.6}px)` } : undefined}>
         {tab === 'today' && <Today go={go} />}
         {tab === 'lists' && <Lists initial={sub} />}
         {tab === 'notes' && <Notes />}

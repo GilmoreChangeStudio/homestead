@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useAccess } from '../lib/access'
 import { addGrocery } from '../lib/groceries'
-import { dinnerLabel, nextDays, parseIngredients, shoppingFor, STARTER_MEALS, type ShoppingLine } from '../lib/meals'
+import { dinnerLabel, nextDays, parseIngredients, safeUrl, shoppingFor, siteName, STARTER_MEALS, type ShoppingLine } from '../lib/meals'
+import { roleOf } from '../shared/access'
+import type { ReactNode } from 'react'
 import { live, store, uid, useStore } from '../lib/store'
 import type { Meal } from '../shared/model'
 import { IDEA_TAGS, moodFor, notLately, suggestIdeas, type Idea, type IdeaTag } from '../lib/ideas'
@@ -58,6 +60,7 @@ export function Dinners() {
                   ) : (
                     <span className="what empty-what">{access.manage ? '+ Plan dinner' : 'Not planned'}</span>
                   )}
+                  {plan[d]?.cook && !plan[d].deleted && <CookTag userId={plan[d].cook!} />}
                 </button>
               </li>
             )
@@ -100,6 +103,7 @@ export function Dinners() {
                   <span className="txt">
                     {m.name}
                     {m.favorite && <span className="star" aria-label="favorite"> ★</span>}
+                    {safeUrl(m.recipeUrl) && <span aria-label="has recipe link"> 📖</span>}
                     <span className="sub">
                       {m.ingredients.length ? `${m.ingredients.length} ingredient${m.ingredients.length === 1 ? '' : 's'}` : 'No ingredients yet'}
                     </span>
@@ -128,13 +132,13 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
   const [picked, setPicked] = useState<string | null>(initialPick ?? null)
 
   const choose = (mealId: string) => {
-    store.upsert('plan', { id: date, updatedAt: cur?.updatedAt ?? 0, mealId })
+    planDinner(date, { mealId })
     setPicked(mealId)
   }
   const [seed] = useState(() => Date.now() % 1000)
   const ideas = useMemo(() => suggestIdeas({ mood: 'mild', saved: meals.map((m) => m.name), seed, count: 4 }), [meals, seed])
   const saveText = () => {
-    if (text.trim()) store.upsert('plan', { id: date, updatedAt: cur?.updatedAt ?? 0, text: text.trim().slice(0, 80) })
+    if (text.trim()) planDinner(date, { text: text.trim().slice(0, 80) })
     onClose()
   }
 
@@ -144,6 +148,7 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
     if (!lines.some((l) => !l.onList)) {
       return (
         <Sheet title={`${meal.emoji || '🍽️'} ${meal.name} ${whenPhrase(label)}`} onClose={onClose}>
+          <CookPicker date={date} />
           <p>{lines.length ? 'Everything for it is already on the grocery list.' : 'Planned. Add ingredients to this dinner and next time they’ll go straight on the list.'}</p>
           <button className="btn block" onClick={onClose}>
             Done
@@ -151,11 +156,25 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
         </Sheet>
       )
     }
-    return <ShopSheet title={`${meal.emoji || '🍽️'} ${meal.name} ${whenPhrase(label)}`} lead="Need any of these?" lines={lines} onClose={onClose} />
+    return (
+      <ShopSheet
+        title={`${meal.emoji || '🍽️'} ${meal.name} ${whenPhrase(label)}`}
+        top={<CookPicker date={date} />}
+        lead="Need any of these?"
+        lines={lines}
+        onClose={onClose}
+      />
+    )
   }
 
   return (
     <Sheet title={`Dinner ${whenPhrase(label)}`} onClose={onClose}>
+      <CookPicker date={date} />
+      {cur?.mealId && safeUrl(mealsMap[cur.mealId]?.recipeUrl) && (
+        <a className="recipe-link" href={safeUrl(mealsMap[cur.mealId].recipeUrl)} target="_blank" rel="noopener noreferrer">
+          📖 Open the {mealsMap[cur.mealId].name} recipe <span className="muted">· {siteName(safeUrl(mealsMap[cur.mealId].recipeUrl)!)}</span>
+        </a>
+      )}
       {meals.length > 0 && (
         <div className="chips" style={{ marginTop: 0, marginBottom: 14 }}>
           {meals.map((m) => (
@@ -222,7 +241,7 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
 }
 
 /** Checklist of ingredients; the ones already on the list are shown but not re-added. */
-function ShopSheet({ title, lead, lines, onClose }: { title: string; lead?: string; lines: ShoppingLine[]; onClose: () => void }) {
+function ShopSheet({ title, lead, lines, onClose, top }: { title: string; lead?: string; lines: ShoppingLine[]; onClose: () => void; top?: ReactNode }) {
   const [skip, setSkip] = useState<Set<string>>(new Set())
   const need = lines.filter((l) => !l.onList)
   const count = need.filter((l) => !skip.has(l.name)).length
@@ -235,6 +254,7 @@ function ShopSheet({ title, lead, lines, onClose }: { title: string; lead?: stri
     })
   return (
     <Sheet title={title} onClose={onClose}>
+      {top}
       <p className="muted" style={{ marginTop: 0 }}>
         {lead ? `${lead} ` : ''}Uncheck anything you already have.
       </p>
@@ -285,9 +305,11 @@ function MealEditor({ meal, onClose }: { meal: Meal | null; onClose: () => void 
   const [emoji, setEmoji] = useState(meal?.emoji ?? '🍽️')
   const [ingredients, setIngredients] = useState((meal?.ingredients ?? []).join('\n'))
   const [favorite, setFavorite] = useState(!!meal?.favorite)
+  const [recipe, setRecipe] = useState(meal?.recipeUrl ?? '')
+  const recipeOk = !recipe.trim() || !!safeUrl(recipe)
   const save = () => {
-    if (!name.trim()) return
-    const rec = { name: name.trim().slice(0, 60), emoji, ingredients: parseIngredients(ingredients), favorite }
+    if (!name.trim() || !recipeOk) return
+    const rec = { name: name.trim().slice(0, 60), emoji, ingredients: parseIngredients(ingredients), favorite, recipeUrl: safeUrl(recipe)?.slice(0, 600) }
     if (meal) store.update('meals', meal.id, rec)
     else store.upsert('meals', { ...rec, id: uid(), updatedAt: 0 })
     onClose()
@@ -319,6 +341,19 @@ function MealEditor({ meal, onClose }: { meal: Meal | null; onClose: () => void 
           One per line. Skip pantry basics you always have.
         </div>
       </div>
+      <div className="field">
+        <label htmlFor="mr">Recipe link (optional)</label>
+        <input
+          id="mr"
+          className="input"
+          type="url"
+          inputMode="url"
+          value={recipe}
+          onChange={(e) => setRecipe(e.target.value)}
+          placeholder="Paste from Pinterest or any recipe site"
+        />
+        {!recipeOk && <div className="error" style={{ fontSize: 13, marginTop: 4 }}>That doesn’t look like a web link.</div>}
+      </div>
       <div className="toggle">
         <b>Family favorite</b>
         <Switch on={favorite} onChange={setFavorite} label="Family favorite" />
@@ -335,7 +370,7 @@ function MealEditor({ meal, onClose }: { meal: Meal | null; onClose: () => void 
             Delete
           </button>
         )}
-        <button className="btn block" disabled={!name.trim()} onClick={save}>
+        <button className="btn block" disabled={!name.trim() || !recipeOk} onClick={save}>
           Save
         </button>
       </div>
@@ -436,7 +471,7 @@ function IdeaSheet({ item, week, onClose }: { item: Idea | Meal; week: string[];
   const openNights = week.filter((d) => !dinnerLabel(d, plan, mealsMap))
   const planFor = (date: string) => {
     const mealId = isIdea ? saveIdea(item as Idea) : (item as Meal).id
-    store.upsert('plan', { id: date, updatedAt: plan[date]?.updatedAt ?? 0, mealId })
+    planDinner(date, { mealId })
     setPlanned({ date, mealId })
   }
   if (planned)
@@ -483,5 +518,49 @@ function IdeaSheet({ item, week, onClose }: { item: Idea | Meal; week: string[];
         </button>
       )}
     </Sheet>
+  )
+}
+
+/** Plan a dinner for a date, keeping whoever was already down to cook it. */
+export function planDinner(date: string, what: { mealId: string } | { text: string }) {
+  const cur = store.get().plan[date]
+  const cook = cur && !cur.deleted ? cur.cook : undefined
+  store.upsert('plan', { id: date, updatedAt: cur?.updatedAt ?? 0, cook, ...what })
+}
+
+/** First names of the grown-ups in the household (helpers don't cook here). */
+function useCooks() {
+  const family = useStore((s) => s.family)
+  return (family?.members ?? []).filter((m) => roleOf(m) === 'household')
+}
+
+export function CookTag({ userId }: { userId: string }) {
+  const cooks = useCooks()
+  const who = cooks.find((m) => m.userId === userId)
+  if (!who) return null
+  return <span className="cook-tag">👩‍🍳 {who.name.split(' ')[0]}</span>
+}
+
+/** "Who's cooking?" Only shown when there's more than one grown-up to choose from. */
+function CookPicker({ date }: { date: string }) {
+  const cooks = useCooks()
+  const access = useAccess()
+  const p = useStore((s) => s.plan[date])
+  const cur = p && !p.deleted ? p : undefined
+  if (!access.inFamily || cooks.length < 2) return null
+  const setCook = (cook?: string) => store.upsert('plan', { ...(cur ?? { id: date, updatedAt: 0 }), cook })
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div className="eyebrow" style={{ marginBottom: 6 }}>
+        Who’s cooking?
+      </div>
+      <div className="pills" role="group" aria-label="Who's cooking">
+        {cooks.map((m) => (
+          <button key={m.userId} aria-pressed={cur?.cook === m.userId} onClick={() => setCook(cur?.cook === m.userId ? undefined : m.userId)}>
+            {m.userId === access.userId ? 'Me' : m.name.split(' ')[0]}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }

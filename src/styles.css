@@ -1336,3 +1336,93 @@ textarea.input {
 .idea-chip {
   border-style: dashed;
 }
+.cook-tag {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sage);
+  background: color-mix(in srgb, var(--sage) 12%, transparent);
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.day-row .cook-tag {
+  margin-left: auto;
+  flex: none;
+}
+.dinner-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.dinner-meta .link {
+  font-size: 14px;
+  text-decoration: none;
+}
+.recipe-link {
+  display: block;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+}
+.day-row .what {
+  flex: 1;
+}
+.day-row .when {
+  width: 82px;
+}
+.dinner-meta a.link {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* ---- Pull to refresh ---- */
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+.ptr {
+  position: fixed;
+  top: calc(var(--safe-t) + 8px);
+  left: 50%;
+  z-index: 40;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.ptr-icon {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  transition: transform 0.2s;
+}
+.ptr.ready .ptr-icon {
+  transform: rotate(180deg);
+}
+.ptr.busy .ptr-icon {
+  animation: ptr-spin 0.8s linear infinite;
+}
+@keyframes ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

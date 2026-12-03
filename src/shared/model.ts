@@ -39,12 +39,14 @@ export interface Meal extends Base {
   emoji?: string
   ingredients: string[]
   favorite?: boolean
+  recipeUrl?: string // a link to the recipe (Pinterest, a blog, anywhere)
 }
 
 /** One planned dinner. `id` is the date (YYYY-MM-DD). */
 export interface PlanDay extends Base {
   mealId?: string
   text?: string // free text, e.g. "Leftovers" or "Pizza night out"
+  cook?: string // userId of whoever is making it
 }
 
 export type EventKind = 'appointment' | 'meeting' | 'trip' | 'school' | 'birthday' | 'other'

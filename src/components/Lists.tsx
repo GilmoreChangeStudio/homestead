@@ -46,7 +46,7 @@ export function Lists({ initial }: { initial?: string }) {
   )
 }
 
-type DueChoice = 'none' | 'today' | 'tomorrow'
+type DueChoice = 'none' | 'today' | 'tomorrow' | 'daily'
 
 function TodoList() {
   const map = useStore((s) => s.todos)
@@ -71,7 +71,8 @@ function TodoList() {
       updatedAt: 0,
       title,
       done: false,
-      due: due === 'today' ? todayStr() : due === 'tomorrow' ? tomorrowStr() : undefined,
+      due: due === 'today' || due === 'daily' ? todayStr() : due === 'tomorrow' ? tomorrowStr() : undefined,
+      repeat: due === 'daily' ? 'daily' : undefined,
     })
     setText('')
   }
@@ -91,12 +92,17 @@ function TodoList() {
         </button>
       </form>
       <div className="pills" role="group" aria-label="When" style={{ margin: '4px 0 8px' }}>
-        {(['none', 'today', 'tomorrow'] as DueChoice[]).map((d) => (
+        {(['none', 'today', 'tomorrow', 'daily'] as DueChoice[]).map((d) => (
           <button key={d} aria-pressed={due === d} onClick={() => setDue(d)} className="small">
-            {d === 'none' ? 'Anytime' : d === 'today' ? 'Today' : 'Tomorrow'}
+            {d === 'none' ? 'Anytime' : d === 'today' ? 'Today' : d === 'tomorrow' ? 'Tomorrow' : '↻ Every day'}
           </button>
         ))}
       </div>
+      {due === 'daily' && (
+        <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
+          Check it off and it comes back tomorrow. Tap any to-do later for weekdays, weekly or monthly.
+        </p>
+      )}
       {open.length === 0 && <div className="empty">Nothing to do. Enjoy it.</div>}
       <ul className="rows">
         {open.map((t) => (
