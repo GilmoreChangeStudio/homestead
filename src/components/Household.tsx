@@ -623,8 +623,8 @@ function DeleteAccountSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-function AuthSheet({ onClose }: { onClose: () => void }) {
-  const [mode, setMode] = useState<'signup' | 'signin' | 'reset'>('signup')
+export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => void; initialMode?: 'signup' | 'signin' }) {
+  const [mode, setMode] = useState<'signup' | 'signin' | 'reset'>(initialMode)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
