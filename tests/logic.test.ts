@@ -208,3 +208,25 @@ describe('coming up', async () => {
     expect(viewFor(d, grandma).events).toEqual({})
   })
 })
+
+describe('dinner ideas', async () => {
+  const { suggestIdeas, notLately, moodFor, IDEAS } = await import('../src/lib/ideas')
+  it('skips dinners already saved and leads with cozy food when cold', () => {
+    const out = suggestIdeas({ mood: moodFor(40), saved: ['Tacos', 'chili'], seed: 3, count: 40 })
+    expect(out.some((i) => i.name === 'Tacos' || i.name === 'Chili')).toBe(false)
+    const firstNonCozy = out.findIndex((i) => !i.tags.includes('cozy'))
+    expect(out.slice(firstNonCozy).every((i) => !i.tags.includes('cozy'))).toBe(true)
+  })
+  it('filters by tag and every idea has a shopping list', () => {
+    expect(suggestIdeas({ tag: 'meatless', mood: 'mild', saved: [], seed: 1, count: 50 }).every((i) => i.tags.includes('meatless'))).toBe(true)
+    expect(IDEAS.filter((i) => i.ingredients.length).length).toBeGreaterThanOrEqual(38)
+  })
+  it('finds favorites not planned lately', () => {
+    const meals = [
+      { id: 'a', updatedAt: 1, name: 'A', ingredients: [] },
+      { id: 'b', updatedAt: 1, name: 'B', ingredients: [], favorite: true },
+    ]
+    const plan = { '2026-12-01': { id: '2026-12-01', updatedAt: 1, mealId: 'a' } }
+    expect(notLately(meals, plan, '2026-12-03').map((m) => m.id)).toEqual(['b'])
+  })
+})

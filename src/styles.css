@@ -1291,3 +1291,48 @@ textarea.input {
 .nudge-row .big-emoji {
   font-size: 34px;
 }
+.pills.scroll-x {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin: 0 -4px;
+  padding: 2px 4px 4px;
+  scrollbar-width: none;
+}
+.pills.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+.pills.scroll-x button {
+  white-space: nowrap;
+  flex: none;
+}
+.idea-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.idea {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border: 0;
+  border-radius: 16px;
+  padding: 12px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.idea-emoji {
+  font-size: 28px;
+  line-height: 1.1;
+}
+.idea-name {
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.25;
+}
+.idea-tags {
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+.idea-chip {
+  border-style: dashed;
+}

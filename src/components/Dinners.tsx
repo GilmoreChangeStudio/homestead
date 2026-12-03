@@ -4,6 +4,8 @@ import { addGrocery } from '../lib/groceries'
 import { dinnerLabel, nextDays, parseIngredients, shoppingFor, STARTER_MEALS, type ShoppingLine } from '../lib/meals'
 import { live, store, uid, useStore } from '../lib/store'
 import type { Meal } from '../shared/model'
+import { IDEA_TAGS, moodFor, notLately, suggestIdeas, type Idea, type IdeaTag } from '../lib/ideas'
+import { useForecast } from '../lib/useForecast'
 import { Check, Sheet, Switch, todayStr } from './ui'
 
 const EMOJIS = ['🍽️', '🌮', '🍝', '🍗', '🍕', '🥢', '🌶️', '🥪', '🥞', '🍔', '🐟', '🥗', '🍲', '🌯', '🍛', '🥩']
@@ -68,6 +70,8 @@ export function Dinners() {
         )}
       </section>
 
+      {access.manage && <IdeasCard week={week} />}
+
       {access.manage && (
         <section className="card" aria-label="Your dinners">
           <div className="card-head">
@@ -127,6 +131,8 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
     store.upsert('plan', { id: date, updatedAt: cur?.updatedAt ?? 0, mealId })
     setPicked(mealId)
   }
+  const [seed] = useState(() => Date.now() % 1000)
+  const ideas = useMemo(() => suggestIdeas({ mood: 'mild', saved: meals.map((m) => m.name), seed, count: 4 }), [meals, seed])
   const saveText = () => {
     if (text.trim()) store.upsert('plan', { id: date, updatedAt: cur?.updatedAt ?? 0, text: text.trim().slice(0, 80) })
     onClose()
@@ -158,6 +164,20 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
             </button>
           ))}
         </div>
+      )}
+      {ideas.length > 0 && (
+        <>
+          <div className="eyebrow" style={{ marginBottom: 6 }}>
+            Or try something new
+          </div>
+          <div className="chips" style={{ marginTop: 0, marginBottom: 14 }}>
+            {ideas.map((i) => (
+              <button key={i.name} className="chip pick idea-chip" onClick={() => choose(saveIdea(i))}>
+                {i.emoji} {i.name}
+              </button>
+            ))}
+          </div>
+        </>
       )}
       <form
         className="add"
@@ -319,6 +339,149 @@ function MealEditor({ meal, onClose }: { meal: Meal | null; onClose: () => void 
           Save
         </button>
       </div>
+    </Sheet>
+  )
+}
+
+/** Save an idea as one of the family's dinners (or reuse it if already saved). Returns its id. */
+function saveIdea(i: Idea): string {
+  const existing = live(store.get().meals).find((m) => m.name.toLowerCase() === i.name.toLowerCase())
+  if (existing) return existing.id
+  const id = uid()
+  store.upsert('meals', { id, updatedAt: 0, name: i.name, emoji: i.emoji, ingredients: i.ingredients })
+  return id
+}
+
+const nightLabel = (d: string, week: string[]) => dayName(d, week.indexOf(d))
+
+/** Brainstorming help: weather-aware ideas, plus favorites you haven't had lately. */
+function IdeasCard({ week }: { week: string[] }) {
+  const mealsMap = useStore((s) => s.meals)
+  const plan = useStore((s) => s.plan)
+  const place = useStore((s) => s.settings.place)
+  const { forecast } = useForecast(place)
+  const [tag, setTag] = useState<IdeaTag | undefined>()
+  const [seed, setSeed] = useState(() => Math.floor(Date.now() / 864e5))
+  const [open, setOpen] = useState<Idea | Meal | null>(null)
+  const today = week[0]
+  const meals = useMemo(() => live(mealsMap), [mealsMap])
+  const mood = moodFor(forecast ? Math.max(forecast.today.hi, forecast.tomorrow?.hi ?? forecast.today.hi) : undefined)
+  const ideas = useMemo(() => suggestIdeas({ tag, mood, saved: meals.map((m) => m.name), seed }), [tag, mood, meals, seed])
+  const lately = useMemo(() => notLately(meals, plan, today).slice(0, 6), [meals, plan, today])
+  const hint = mood === 'cold' ? 'Chilly out, so cozy picks come first.' : mood === 'hot' ? 'Hot out, so lighter picks come first.' : 'Tap one to plan it.'
+
+  return (
+    <section className="card" aria-label="Dinner ideas">
+      <div className="card-head">
+        <h2>Need ideas?</h2>
+        <button className="link" onClick={() => setSeed((s) => s + 1)}>
+          ↻ Shuffle
+        </button>
+      </div>
+      <p className="muted" style={{ margin: '0 0 10px', fontSize: 14 }}>
+        {hint}
+      </p>
+      <div className="pills scroll-x" role="group" aria-label="Kind of dinner">
+        <button className="small" aria-pressed={!tag} onClick={() => setTag(undefined)}>
+          All
+        </button>
+        {IDEA_TAGS.map((t) => (
+          <button key={t.id} className="small" aria-pressed={tag === t.id} onClick={() => setTag(tag === t.id ? undefined : t.id)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {!tag && lately.length > 0 && (
+        <>
+          <div className="eyebrow" style={{ margin: '14px 0 6px' }}>
+            Haven’t had in a while
+          </div>
+          <div className="chips" style={{ marginTop: 0 }}>
+            {lately.map((m) => (
+              <button key={m.id} className="chip pick" onClick={() => setOpen(m)}>
+                {m.emoji || '🍽️'} {m.name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="eyebrow" style={{ margin: '14px 0 6px' }}>
+        {tag ? IDEA_TAGS.find((t) => t.id === tag)!.label.replace(/^\S+\s/, '') : 'Something new'}
+      </div>
+      {ideas.length ? (
+        <div className="idea-grid">
+          {ideas.map((i) => (
+            <button key={i.name} className="idea" onClick={() => setOpen(i)}>
+              <span className="idea-emoji" aria-hidden>
+                {i.emoji}
+              </span>
+              <span className="idea-name">{i.name}</span>
+              <span className="idea-tags">{i.tags.map((t) => IDEA_TAGS.find((x) => x.id === t)!.label.split(' ')[0]).join(' ')}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="empty">You’ve saved every idea in this group. Nice.</div>
+      )}
+      {open && <IdeaSheet item={open} week={week} onClose={() => setOpen(null)} />}
+    </section>
+  )
+}
+
+function IdeaSheet({ item, week, onClose }: { item: Idea | Meal; week: string[]; onClose: () => void }) {
+  const plan = useStore((s) => s.plan)
+  const mealsMap = useStore((s) => s.meals)
+  const [planned, setPlanned] = useState<{ date: string; mealId: string } | null>(null)
+  const isIdea = !('id' in item)
+  const openNights = week.filter((d) => !dinnerLabel(d, plan, mealsMap))
+  const planFor = (date: string) => {
+    const mealId = isIdea ? saveIdea(item as Idea) : (item as Meal).id
+    store.upsert('plan', { id: date, updatedAt: plan[date]?.updatedAt ?? 0, mealId })
+    setPlanned({ date, mealId })
+  }
+  if (planned)
+    return (
+      <PlanSheet
+        date={planned.date}
+        label={nightLabel(planned.date, week)}
+        meals={live(mealsMap)}
+        initialPick={planned.mealId}
+        onClose={onClose}
+      />
+    )
+  return (
+    <Sheet title={`${item.emoji || '🍽️'} ${item.name}`} onClose={onClose}>
+      {item.ingredients.length > 0 && (
+        <p className="muted" style={{ marginTop: 0 }}>
+          You’d buy: {item.ingredients.join(', ')}
+        </p>
+      )}
+      <div className="label" style={{ marginBottom: 6 }}>
+        Plan it for
+      </div>
+      {openNights.length ? (
+        <div className="pills" role="group" aria-label="Night">
+          {openNights.map((d) => (
+            <button key={d} onClick={() => planFor(d)}>
+              {nightLabel(d, week)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">Every night this week is planned. Tap a night in the week to swap it.</p>
+      )}
+      {isIdea && (
+        <button
+          className="btn ghost block"
+          style={{ marginTop: 14 }}
+          onClick={() => {
+            saveIdea(item as Idea)
+            onClose()
+          }}
+        >
+          Just save it to our dinners
+        </button>
+      )}
     </Sheet>
   )
 }
