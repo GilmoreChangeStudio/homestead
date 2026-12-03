@@ -47,7 +47,7 @@ export interface Opened {
  * Open what the server sent. Items already on this phone at the same version
  * are reused instead of being opened again.
  */
-export async function openFamily(server: FamilyDoc, locks: Locks, current: HouseholdData): Promise<Opened> {
+export async function openFamily(server: FamilyDoc, locks: Locks, current: HouseholdData & { dirty?: Record<string, true> }): Promise<Opened> {
   const data = { settings: current.settings } as HouseholdData
   const reseal: Opened['reseal'] = []
   let locked = 0
@@ -75,7 +75,7 @@ export async function openFamily(server: FamilyDoc, locks: Locks, current: House
         continue
       }
       locked++
-      if (raw.k === 'me' && raw.ownerOnly === locks.userId) {
+      if (raw.k === 'me' && raw.ownerOnly === locks.userId && !current.dirty?.[`${c}:${id}`]) {
         // My own private item sealed with a key I no longer have (I started over): clear it away.
         const gone = { id, updatedAt: raw.updatedAt + 1, deleted: true, ownerOnly: locks.userId } as Base
         map[id] = gone

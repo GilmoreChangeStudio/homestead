@@ -15,6 +15,9 @@ export const b64 = (bytes: Uint8Array) => {
   return btoa(s)
 }
 export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+/** URL-safe base64, for secrets that travel in a link. */
+export const b64url = (bytes: Uint8Array) => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+export const unb64url = (s: string) => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4))
 const rand = (n: number) => globalThis.crypto.getRandomValues(new Uint8Array(n))
 const concat = (...parts: Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))

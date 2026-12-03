@@ -143,7 +143,7 @@ export interface FamilyDoc extends HouseholdData {
   /** Locked with end-to-end encryption: items are sealed envelopes (see envelope.ts). */
   encrypted?: boolean
   nameEnc?: string // the household's name, sealed with the "common" key
-  keys?: { epoch: number; wraps: Record<string, { fp: string; scope: string; box: string; epoch: number }> }
+  keys?: { epoch: number; rotate?: boolean; wraps: Record<string, { fp: string; scope: string; box: string; epoch: number }> }
 }
 
 export const emptyCollections = (): Collections => ({

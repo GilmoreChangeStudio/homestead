@@ -14,7 +14,7 @@ import {
   useKeys,
 } from '../lib/keys'
 import { useStore } from '../lib/store'
-import { lockHousehold, signOut, syncNow } from '../lib/sync'
+import { lockHousehold, replaceAccountKey, signOut, syncNow } from '../lib/sync'
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
 import { Sheet } from './ui'
@@ -512,6 +512,45 @@ export function LockCard({ canManage }: { canManage: boolean }) {
         </Sheet>
       )}
     </section>
+  )
+}
+
+/** "Lost a phone?": cut it off with a new account key and new household keys. */
+export function LostPhoneSheet({ onClose }: { onClose: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <Sheet title="Lost a phone?" onClose={() => !busy && onClose()}>
+      <p>This phone makes a new key for your account, and your household gets new keys. The lost phone can’t open anything added from now on.</p>
+      <ul className="promises" style={{ margin: '12px 0 16px' }}>
+        <li>
+          <span aria-hidden>🗝️</span>
+          <span>You’ll get a <b>new recovery code</b>. The old one stops working.</span>
+        </li>
+        <li>
+          <span aria-hidden>📱</span>
+          <span>Your other phones will need to be let in again.</span>
+        </li>
+      </ul>
+      {err && <p className="error">{err}</p>}
+      <button
+        className="btn block"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          setErr(null)
+          try {
+            await replaceAccountKey()
+            onClose()
+          } catch (e) {
+            setErr((e as Error).message)
+            setBusy(false)
+          }
+        }}
+      >
+        {busy ? 'Making new keys…' : 'Make new keys'}
+      </button>
+    </Sheet>
   )
 }
 

@@ -18,7 +18,7 @@ import {
 import { allowedChanges, canManage, roleOf, viewFor } from '../../src/shared/access.ts'
 import { activityFrom, type ActivityEntry } from '../../src/shared/activity.ts'
 import { cleanPrefs, cleanSub, getPush, pushKey, recordActivity, savePush, sendTo } from '../lib/push.ts'
-import { cleanWrap, keyViewFor, sanitizeSealed, scopeOf } from '../../src/shared/envelope.ts'
+import { cleanWrap, keyNamesFor, keyViewFor, sanitizeSealed, scopeOf, usesOldKeys, type Wrap } from '../../src/shared/envelope.ts'
 import { db } from '../lib/db.ts'
 
 // Household data lives in Netlify Blobs, one JSON document per family.
@@ -74,6 +74,9 @@ interface Invite {
   expiresAt: number
   role?: Role
   sections?: HelperSection[]
+  /** The keys this invite gives, sealed with a secret that's only in the link (after the #), never sent here. */
+  box?: string
+  epoch?: number
 }
 
 const cleanSections = (v: unknown): HelperSection[] =>
@@ -101,7 +104,7 @@ function dropMember(doc: FamilyDoc, userId: string): FamilyDoc {
   if (doc.keys) {
     const { [userId]: _gone, ...wraps } = doc.keys.wraps
     void _gone
-    next.keys = { ...doc.keys, wraps }
+    next.keys = { ...doc.keys, wraps, rotate: true }
   }
   return next
 }
@@ -181,10 +184,13 @@ export default async (req: Request, context: Context) => {
       if (cur?.doc.encrypted && !modern) return fail('Please update the app (close it and open it again).', 426)
       const sealedChanges = sealed(body.changes)
       let activity: ActivityEntry[] = []
+      let rejected = false
       const family = await mutateFamily(link.familyId, (doc) => {
         const m = me(doc)
         if (!m) return doc
         if (doc.encrypted) {
+          // Sealed with keys the household has since replaced: send back the new keys, keep nothing.
+          if (doc.keys && usesOldKeys(sealedChanges, doc.keys.epoch)) return ((rejected = true), doc)
           // Notifications for locked households are written on the phone (coming in a later step).
           return mergeHousehold(doc, stamp(allowedChanges(doc, m, sealedChanges), user.id))
         }
@@ -197,7 +203,7 @@ export default async (req: Request, context: Context) => {
         return json({ family: null })
       }
       if (activity.length) await recordActivity(link.familyId, activity).catch(() => undefined)
-      return reply(family)
+      return reply(family, rejected ? { rejected: true } : {})
     }
 
     case 'create': {
@@ -241,6 +247,8 @@ export default async (req: Request, context: Context) => {
         role,
         sections: role === 'helper' ? cleanSections(body.sections) : undefined,
       }
+      const box = cleanB64(body.box, 8000)
+      if (cur.doc.encrypted && box && body.epoch === cur.doc.keys?.epoch) Object.assign(invite, { box, epoch: body.epoch })
       await db().setJSON(`invites/${code}`, invite, { onlyIfNew: true })
       return json({ code, expiresAt: invite.expiresAt })
     }
@@ -270,7 +278,7 @@ export default async (req: Request, context: Context) => {
       })
       if (!family) return fail('That household no longer exists', 404)
       await db().setJSON(`users/${user.id}`, { familyId: family.id } satisfies UserLink)
-      return reply(family)
+      return reply(family, invite.box ? { inviteBox: { box: invite.box, epoch: invite.epoch } } : {})
     }
 
     case 'leave': {
@@ -313,7 +321,12 @@ export default async (req: Request, context: Context) => {
         if (action === 'remove-member') return dropMember(doc, targetId)
         const role: Role = body.role === 'household' ? 'household' : 'helper'
         const updated: Member = { ...target, role, sections: role === 'helper' ? cleanSections(body.sections) : undefined }
-        return { ...doc, members: doc.members.map((m) => (m.userId === targetId ? updated : m)) }
+        const next = { ...doc, members: doc.members.map((m) => (m.userId === targetId ? updated : m)) }
+        // Taking keys away means swapping in new ones, so the old ones stop working.
+        const before = keyNamesFor(roleOf(target), target.sections)
+        const after = keyNamesFor(role, updated.sections)
+        if (next.keys && before.some((k) => !after.includes(k))) next.keys = { ...next.keys, rotate: true }
+        return next
       })
       if (error) return fail(error, 403)
       if (action === 'remove-member') await db().delete(`users/${targetId}`)
@@ -383,7 +396,13 @@ export default async (req: Request, context: Context) => {
         const { modified } = await db().setJSON(`vault/${user.id}`, vault, { onlyIfNew: true })
         if (!modified) return fail('This account already has keys', 409)
       }
-      if (link) await mutateFamily(link.familyId, (doc) => ({ ...doc, members: doc.members.map((m) => (m.userId === user.id ? { ...m, pub, fp: vault.fp } : m)) })).catch(() => null)
+      // A new account key means an old phone (lost, or with the old key) may still hold the household keys.
+      if (link)
+        await mutateFamily(link.familyId, (doc) => ({
+          ...doc,
+          members: doc.members.map((m) => (m.userId === user.id ? { ...m, pub, fp: vault.fp } : m)),
+          keys: doc.keys && body.replace === true ? { ...doc.keys, rotate: true } : doc.keys,
+        })).catch(() => null)
       const family = link ? await readFamily(link.familyId) : null
       return reply(family?.doc ?? null, { vault })
     }
@@ -461,6 +480,52 @@ export default async (req: Request, context: Context) => {
       return reply(family)
     }
 
+    case 'rotate': {
+      // A household phone swaps in new keys: everything sealed again, and a new
+      // copy of the keys for everyone who still belongs. Old keys stop working.
+      if (!link) return fail('Not in a household', 400)
+      const incoming = sealed(body.changes)
+      const nameEnc = cleanSealedName(body.nameEnc)
+      const rawWraps = body.wraps && typeof body.wraps === 'object' ? (body.wraps as Record<string, unknown>) : {}
+      let error = ''
+      const family = await mutateFamily(link.familyId, (doc) => {
+        const m = me(doc)
+        if (!doc.encrypted || !doc.keys) return ((error = 'This household isn’t locked'), doc)
+        if (!canManage(m)) return ((error = 'Only household members can change the keys'), doc)
+        const epoch = doc.keys.epoch + 1
+        if (body.epoch !== epoch) return ((error = 'stale'), doc)
+        const wraps: Record<string, Wrap> = {}
+        for (const t of doc.members) {
+          const w = cleanWrap(rawWraps[t.userId])
+          if (w && w.fp === t.fp && w.epoch === epoch && w.scope === scopeOf(roleOf(t), t.sections)) wraps[t.userId] = w
+        }
+        if (!wraps[user.id] || !nameEnc) return ((error = 'Your phone’s keys aren’t set up'), doc)
+        const next: FamilyDoc = { ...doc, nameEnc, keys: { epoch, wraps } }
+        for (const c of COLLECTIONS) {
+          const have = doc[c] as Record<string, { updatedAt: number; ownerOnly?: string; k?: string }>
+          const got = (incoming[c] ?? {}) as Record<string, { updatedAt: number }>
+          const map: Record<string, unknown> = {}
+          for (const [id, item] of Object.entries(have)) {
+            // "Just me" items use each person's own key, which this doesn't change.
+            if (item.ownerOnly) {
+              map[id] = got[id] && item.ownerOnly === user.id && got[id].updatedAt >= item.updatedAt ? got[id] : item
+              continue
+            }
+            if (!got[id] || got[id].updatedAt < item.updatedAt) return ((error = 'stale'), doc)
+            map[id] = got[id]
+          }
+          for (const [id, env] of Object.entries(got)) if (!(id in map)) map[id] = env
+          ;(next as unknown as Record<string, unknown>)[c] = map
+        }
+        if (!incoming.settings) return ((error = 'stale'), doc)
+        next.settings = incoming.settings
+        return next
+      })
+      if (error === 'stale') return fail('Something changed while changing keys. Trying again…', 409)
+      if (error) return fail(error, 403)
+      return reply(family)
+    }
+
     case 'share': {
       // A household member's phone hands the keys to other members (sealed to each person).
       if (!link) return fail('Not in a household', 400)
@@ -468,9 +533,13 @@ export default async (req: Request, context: Context) => {
       let error = ''
       const family = await mutateFamily(link.familyId, (doc) => {
         if (!doc.encrypted || !doc.keys) return ((error = 'This household isn’t locked'), doc)
-        if (!canManage(me(doc))) return ((error = 'Only household members can share keys'), doc)
+        // Household members share with anyone in it. Anyone may store their own copy
+        // (opened from an invite link, or moved to a new account key).
+        const manager = canManage(me(doc))
+        if (!manager && !(user.id in incoming)) return ((error = 'Only household members can share keys'), doc)
         const wraps = { ...doc.keys.wraps }
         for (const [userId, raw] of Object.entries(incoming).slice(0, 20)) {
+          if (!manager && userId !== user.id) continue
           const target = doc.members.find((m) => m.userId === userId)
           const w = cleanWrap(raw)
           if (!target || !w || w.fp !== target.fp || w.epoch !== doc.keys.epoch) continue

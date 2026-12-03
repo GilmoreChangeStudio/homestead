@@ -100,6 +100,26 @@ export function sanitizeSealed(input: unknown): Partial<HouseholdData> {
   return out as Partial<HouseholdData>
 }
 
+/** The key epoch an envelope was sealed with ("groceries.3" -> 3), or null for "Just me" items and deletes. */
+export function epochOf(env: Envelope): number | null {
+  if (!env.k || env.k === 'me') return null
+  const n = Number(env.k.split('.')[1])
+  return Number.isFinite(n) ? n : null
+}
+
+/** True if any of these sealed changes used keys older than the household's current ones. */
+export function usesOldKeys(changes: Partial<HouseholdData>, epoch: number): boolean {
+  for (const c of COLLECTIONS) {
+    for (const env of Object.values((changes[c] ?? {}) as Record<string, Envelope>)) {
+      const e = epochOf(env)
+      if (e !== null && e !== epoch) return true
+    }
+  }
+  const s = changes.settings as unknown as Envelope | undefined
+  const e = s ? epochOf(s) : null
+  return e !== null && e !== epoch
+}
+
 export const isSealed = (item: unknown) => !!item && typeof item === 'object' && typeof (item as Envelope).e === 'string'
 
 /** A household member's sealed copy of the key ring, as stored on the server. */
@@ -113,11 +133,14 @@ export interface Wrap {
 export interface KeyState {
   epoch: number
   wraps: Record<string, Wrap> // by userId
+  /** Someone left, was removed, lost access to sections, or lost a phone: a household phone should swap in new keys. */
+  rotate?: boolean
 }
 
 /** What a member's phone is told about the keys: its own sealed ring, and who else has one. */
 export interface KeyView {
   epoch: number
+  rotate?: boolean
   mine: Wrap | null
   have: Record<string, { fp: string; scope: string; epoch: number }>
 }
@@ -125,7 +148,7 @@ export interface KeyView {
 export function keyViewFor(keys: KeyState, userId: string): KeyView {
   const have: KeyView['have'] = {}
   for (const [id, w] of Object.entries(keys.wraps)) have[id] = { fp: w.fp, scope: w.scope, epoch: w.epoch }
-  return { epoch: keys.epoch, mine: keys.wraps[userId] ?? null, have }
+  return { epoch: keys.epoch, rotate: !!keys.rotate, mine: keys.wraps[userId] ?? null, have }
 }
 
 /** Members whose phones need the ring sealed for them, from a household member's point of view. */

@@ -66,6 +66,7 @@ class MemStorage {
 interface Phone {
   user: { id: string; email: string; name: string }
   ls: MemStorage
+  ss: MemStorage
   idb: IDBFactory
   mods: Mods
   oldClient?: boolean
@@ -78,6 +79,7 @@ function activate(p: Phone) {
   active = p
   env.user = p.user
   ;(globalThis as Record<string, unknown>).localStorage = p.ls
+  ;(globalThis as Record<string, unknown>).sessionStorage = p.ss
   ;(globalThis as Record<string, unknown>).indexedDB = p.idb
 }
 
@@ -93,7 +95,7 @@ Object.defineProperty(globalThis, 'navigator', { value: { onLine: true, language
 ;(globalThis as Record<string, unknown>).location = { reload: () => undefined }
 
 async function phone(id: string, name: string): Promise<Phone> {
-  const p = { user: { id, email: `${id}@test`, name }, ls: new MemStorage(), idb: new IDBFactory() } as Phone
+  const p = { user: { id, email: `${id}@test`, name }, ls: new MemStorage(), ss: new MemStorage(), idb: new IDBFactory() } as Phone
   activate(p)
   vi.resetModules()
   p.mods = {
@@ -105,10 +107,26 @@ async function phone(id: string, name: string): Promise<Phone> {
   return p
 }
 
+/** Close and reopen the app on a phone: same storage, fresh memory. */
+async function restart(p: Phone) {
+  activate(p)
+  vi.resetModules()
+  p.mods = {
+    sync: await import('../src/lib/sync'),
+    keys: await import('../src/lib/keys'),
+    store: await import('../src/lib/store'),
+    crypto: await import('../src/lib/crypto'),
+  }
+}
+
 /** Run a step on one phone. */
 async function on<T>(p: Phone, fn: (m: Mods) => Promise<T> | T): Promise<T> {
   activate(p)
-  return fn(p.mods)
+  const out = await fn(p.mods)
+  // Let any background work this phone started (like a key change) finish before another phone acts.
+  await new Promise((r) => setTimeout(r, 5))
+  await p.mods.sync.pendingRotation()
+  return out
 }
 
 const family = (id = 'fam1') => JSON.parse(env.blobs.get(`families/${id}`)!.data)
@@ -431,6 +449,170 @@ describe('locks', () => {
         expect(c).not.toMatch(/[01ILOU]/)
         expect(crypto.isRecoveryComplete(c.toLowerCase())).toBe(true)
       }
+    })
+  })
+})
+
+describe('changing keys', () => {
+  async function household() {
+    const ana = await phone('ana', 'Ana')
+    await setUp(ana)
+    await on(ana, async ({ store, sync }) => {
+      store.store.upsert('groceries', g('a1', 'Eggs') as never)
+      store.store.upsert('todos', t('a2', 'Book flights') as never)
+      await sync.createFamily('Home')
+    })
+    return ana
+  }
+
+  /** Join with the full invite link, the way a person tapping it would. */
+  async function joinByLink(p: Phone, invite: { code: string; key?: string }) {
+    await on(p, async ({ sync }) => {
+      expect(invite.key).toBeTruthy()
+      sessionStorage.setItem(sync.PENDING_JOIN_KEY, invite.key!)
+      await sync.joinFamily(invite.code)
+    })
+  }
+
+  it('an invite link carries the keys, so nobody has to tap to let them in', async () => {
+    const ana = await household()
+    const invite = await on(ana, ({ sync }) => sync.createInvite('helper', ['groceries']))
+    expect(JSON.stringify(env.blobs.get(`invites/${invite.code}`))).not.toContain(invite.key!)
+    const sam = await phone('sam', 'Sam')
+    await setUp(sam)
+    await joinByLink(sam, invite)
+    await on(sam, async ({ store, keys }) => {
+      expect(store.store.get().groceries.a1.name).toBe('Eggs')
+      expect(store.store.get().todos.a2).toBeUndefined()
+      const f = store.store.get().family!
+      const locks = await keys.locksFor(f.id, f.keys)
+      expect(Object.keys(locks!.ring!.keys).sort()).toEqual(['common.1', 'groceries.1'])
+    })
+    await on(ana, async ({ sync, keys }) => {
+      await sync.syncNow()
+      expect(keys.keysState().shareAsks).toEqual([])
+    })
+  })
+
+  it('removing a helper swaps in new keys, and their old keys open nothing new', async () => {
+    const ana = await household()
+    const invite = await on(ana, ({ sync }) => sync.createInvite('helper', ['groceries']))
+    const sam = await phone('sam', 'Sam')
+    await setUp(sam)
+    await joinByLink(sam, invite)
+    const samLocks = await on(sam, async ({ store, keys }) => {
+      const f = store.store.get().family!
+      return keys.locksFor(f.id, f.keys)
+    })
+
+    await on(ana, async ({ sync }) => {
+      await sync.removeMember('sam')
+      await sync.rotateHousehold()
+    })
+    const doc = family(familyId())
+    expect(doc.keys.epoch).toBe(2)
+    expect(doc.keys.rotate).toBeFalsy()
+    expect(doc.keys.wraps.sam).toBeUndefined()
+    expect(doc.groceries.a1.k).toBe('groceries.2')
+    await on(sam, async ({ crypto }) => {
+      expect(await crypto.openItem('groceries', doc.groceries.a1, samLocks!)).toBeNull()
+    })
+    // Ana's phone carries on with the new keys.
+    await on(ana, async ({ store, sync }) => {
+      store.store.upsert('groceries', g('a3', 'Bread') as never)
+      await sync.syncNow()
+      expect(store.store.get().groceries.a1.name).toBe('Eggs')
+    })
+    expect(family(familyId()).groceries.a3.k).toBe('groceries.2')
+  })
+
+  it('taking a section away from a helper swaps in new keys', async () => {
+    const ana = await household()
+    const invite = await on(ana, ({ sync }) => sync.createInvite('helper', ['groceries', 'meals']))
+    const sam = await phone('sam', 'Sam')
+    await setUp(sam)
+    await joinByLink(sam, invite)
+    await on(ana, async ({ sync }) => {
+      await sync.syncNow()
+      await sync.updateMember('sam', 'helper', ['groceries'])
+      await sync.rotateHousehold()
+    })
+    const doc = family(familyId())
+    expect(doc.keys.epoch).toBe(2)
+    expect(doc.keys.wraps.sam.scope).toBe('helper:groceries')
+    await on(sam, async ({ store, sync, keys }) => {
+      await sync.syncNow()
+      const f = store.store.get().family!
+      const locks = await keys.locksFor(f.id, f.keys)
+      expect(Object.keys(locks!.ring!.keys).sort()).toEqual(['common.2', 'groceries.2'])
+      expect(store.store.get().groceries.a1.name).toBe('Eggs')
+    })
+  })
+
+  it('a phone that missed the key change keeps its edit and sends it again with the new keys', async () => {
+    const ana = await household()
+    const invite = await on(ana, ({ sync }) => sync.createInvite('household'))
+    const ben = await phone('ben', 'Ben')
+    await setUp(ben)
+    await joinByLink(ben, invite)
+    const sam = await phone('sam', 'Sam')
+    await setUp(sam)
+    await on(sam, ({ sync }) => sync.joinFamily(invite.code)) // code only: no keys
+
+    // Ben edits while Ana removes Sam and changes the keys.
+    await on(ben, ({ store }) => store.store.upsert('groceries', g('b1', 'Apples') as never))
+    await on(ana, async ({ sync }) => {
+      await sync.removeMember('sam')
+      await sync.rotateHousehold()
+    })
+    await on(ben, async ({ sync, store }) => {
+      await sync.syncNow() // refused: sealed with old keys
+      await sync.syncNow()
+      await sync.syncNow()
+      expect(store.store.get().groceries.b1.name).toBe('Apples')
+      expect(store.store.get().dirty['groceries:b1']).toBeUndefined()
+    })
+    expect(family(familyId()).groceries.b1.k).toBe('groceries.2')
+    await on(ana, async ({ sync, store }) => {
+      await sync.syncNow()
+      expect(store.store.get().groceries.b1.name).toBe('Apples')
+    })
+  })
+
+  it('"lost a phone" cuts the old phone off and keeps private items', async () => {
+    const ana = await phone('ana', 'Ana')
+    const code = await setUp(ana)
+    await on(ana, async ({ store, sync }) => {
+      store.store.upsert('groceries', g('a1', 'Eggs') as never)
+      store.store.upsert('notes', { id: 'n1', text: 'Gift ideas', updatedAt: 0, ownerOnly: 'ana' } as never)
+      await sync.createFamily('Home')
+    })
+    // A second phone, let in with the recovery code. This is the one that gets lost.
+    const old = await phone('ana', 'Ana')
+    await on(old, async ({ sync, keys }) => {
+      await sync.signIn('ana@test', 'pw')
+      expect(await keys.restoreWithCode(code)).toBe(true)
+    })
+
+    await on(ana, async ({ sync, keys, store }) => {
+      await sync.replaceAccountKey()
+      expect(keys.keysState().status).toBe('confirm')
+      await keys.confirmCodeSaved()
+      await sync.syncNow()
+      await sync.rotateHousehold()
+      await sync.syncNow()
+      expect(store.store.get().notes.n1.text).toBe('Gift ideas')
+      expect(store.store.get().groceries.a1.name).toBe('Eggs')
+    })
+    const doc = family(familyId())
+    expect(doc.keys.epoch).toBe(2)
+    expect(doc.notes.n1.k).toBe('me')
+    // The lost phone's saved key no longer matches the account, and the old code is dead.
+    await restart(old)
+    await on(old, async ({ sync, keys }) => {
+      await sync.signIn('ana@test', 'pw')
+      expect(keys.keysState().status).toBe('phone')
+      expect(await keys.restoreWithCode(code)).toBe(false)
     })
   })
 })

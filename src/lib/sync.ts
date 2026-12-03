@@ -4,8 +4,27 @@ import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/mo
 import type { KeyView, Wrap } from '../shared/envelope'
 import { store, uid, type FamilyMeta } from './store'
 import { api } from './api'
-import { sealName, openName, type Ring } from './crypto'
-import { forgetKeys, initKeys, keysReady, keysState, locksFor, locksWith, myWrap, newRing, notePairAsk, reviewShares, ringFor, type PairAsk } from './keys'
+import { b64url, fromUtf8, newSecret, openName, openWith, ringSubset, sealName, sealWith, unb64url, utf8, type Ring } from './crypto'
+import {
+  createAccountKey,
+  forgetKeys,
+  initKeys,
+  keysReady,
+  keysState,
+  locksFor,
+  locksWith,
+  myWrap,
+  newRing,
+  notePairAsk,
+  ownAccountKey,
+  reviewShares,
+  ringFor,
+  wrapsFor,
+  type PairAsk,
+} from './keys'
+import { keyNamesFor } from '../shared/envelope'
+import { roleOf } from '../shared/access'
+import { COLLECTIONS, type Base } from '../shared/model'
 import { openFamily, sealChanges } from './locked'
 
 // ---- Auth -----------------------------------------------------------------
@@ -85,7 +104,14 @@ export const setNewPassword = (password: string) => identity.updateUser({ passwo
 export { api }
 
 type ServerFamily = Omit<FamilyDoc, 'keys'> & { keys?: KeyView }
-type FamilyResponse = { family: ServerFamily | null; pair?: PairAsk | null }
+type FamilyResponse = {
+  family: ServerFamily | null
+  pair?: PairAsk | null
+  /** The server refused changes sealed with keys the household has replaced. */
+  rejected?: boolean
+  /** Keys from an invite link, still sealed with the secret in the link. */
+  inviteBox?: { box: string; epoch: number }
+}
 
 let myPairId: string | undefined
 export const setMyPairId = (id?: string) => (myPairId = id)
@@ -96,6 +122,11 @@ export const setMyPairId = (id?: string) => (myPairId = id)
  */
 async function receive(res: FamilyResponse, sent: Partial<HouseholdData>) {
   notePairAsk(res.pair, myPairId)
+  if (res.rejected) {
+    // Our changes used old keys. Keep them waiting, take the new keys, and send them again.
+    sent = {}
+    again = true
+  }
   const f = res.family
   if (!f) {
     store.set({ family: undefined })
@@ -119,6 +150,47 @@ async function receive(res: FamilyResponse, sent: Partial<HouseholdData>) {
   for (const { c, item } of opened.reseal) store.reseal(c, item)
   const me = f.members.find((m) => m.userId === auth.user?.id)
   await reviewShares(f.id, f.members, f.keys, me).catch(() => undefined)
+  if (f.keys?.rotate && me && roleOf(me) === 'household' && locks.ring) setTimeout(() => void rotateHousehold().catch(() => undefined), 0)
+}
+
+let rotating: Promise<void> | null = null
+/** A key change in progress, if any (tests wait for it). */
+export const pendingRotation = () => rotating ?? Promise.resolve()
+
+/**
+ * Swap in new household keys after someone leaves, is removed, loses access
+ * to sections, or loses a phone. Everything is sealed again with the new keys,
+ * and only people who still belong (and already had keys) get a copy.
+ */
+export function rotateHousehold(): Promise<void> {
+  rotating ??= (async () => {
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await syncNow({ full: true })
+        const fam = store.get().family
+        if (!fam?.encrypted || !fam.keys?.rotate) return
+        const ring = newRing(fam.keys.epoch + 1)
+        const keep = fam.members.filter((m) => m.userId === auth.user?.id || (m.fp && fam.keys!.have[m.userId]?.fp === m.fp))
+        const all = store.allData()
+        const { payload, sent } = await sealChanges(all, locksWith(ring))
+        try {
+          const res = await api<FamilyResponse>('/api/family/rotate', {
+            epoch: ring.epoch,
+            wraps: await wrapsFor(ring, fam.id, keep),
+            nameEnc: await sealName(fam.name, ring, fam.id),
+            changes: payload,
+          })
+          await receive(res, sent)
+          return
+        } catch (e) {
+          if ((e as { status?: number }).status !== 409 || attempt === 3) throw e
+        }
+      }
+    } finally {
+      rotating = null
+    }
+  })()
+  return rotating
 }
 
 /** Seal what's going out, if the household is locked. */
@@ -192,11 +264,66 @@ export async function createFamily(name: string) {
   await receive(res, sent)
 }
 
+export const PENDING_JOIN_KEY = 'hs:joinkey'
+
 export async function joinFamily(code: string) {
   store.markAllDirty()
   const res = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
-  // A locked household can't take this phone's lists until the keys are shared with it: keep them waiting.
+  // A locked household can't take this phone's lists until it has the keys: keep them waiting.
   await receive(res, res.family?.encrypted ? {} : store.allData())
+  // An invite link carries the keys (after the #): open them and keep a copy sealed to my account.
+  const secret = sessionStorage.getItem(PENDING_JOIN_KEY)
+  sessionStorage.removeItem(PENDING_JOIN_KEY)
+  const f = res.family
+  const me = f?.members.find((m) => m.userId === auth.user?.id)
+  if (f?.encrypted && res.inviteBox && secret && me && !f.keys?.mine) {
+    const ring = await openInviteBox(res.inviteBox.box, secret, f.id)
+    if (ring) {
+      await receive(await api<FamilyResponse>('/api/family/share', { wraps: await wrapsFor(ring, f.id, [me]) }), {})
+      await syncNow()
+    }
+  }
+}
+
+/**
+ * Make an invite. For a locked household the link also carries the keys the
+ * new person gets, sealed with a secret that's only in the link.
+ */
+export async function createInvite(role: Role = 'household', sections: HelperSection[] = []): Promise<{ code: string; expiresAt: number; key?: string }> {
+  const fam = store.get().family
+  const ring = fam?.encrypted ? await ringFor(fam.id, fam.keys) : null
+  if (!fam || !ring) return api('/api/family/invite', { role, sections })
+  const secret = newSecret()
+  const box = await sealWith(secret, utf8(JSON.stringify(ringSubset(ring, keyNamesFor(role, sections)))), `invite:${fam.id}`)
+  const res = await api<{ code: string; expiresAt: number }>('/api/family/invite', { role, sections, box, epoch: ring.epoch })
+  return { ...res, key: b64url(secret) }
+}
+
+async function openInviteBox(box: string, secret: string, familyId: string): Promise<Ring | null> {
+  try {
+    return JSON.parse(fromUtf8(await openWith(unb64url(secret), box, `invite:${familyId}`)))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * "I lost a phone": a new account key (and recovery code), so the lost phone
+ * can't open anything new. My household keys move to the new account key, my
+ * "Just me" items get sealed again, and the household swaps in new keys.
+ */
+export async function replaceAccountKey() {
+  const fam = store.get().family
+  const ring = fam?.encrypted ? await ringFor(fam.id, fam.keys) : null
+  const s = store.get()
+  for (const c of COLLECTIONS)
+    for (const item of Object.values(s[c] as Record<string, Base>)) if (item.ownerOnly === auth.user?.id) store.reseal(c, { ...item, updatedAt: item.updatedAt + 1 })
+  await createAccountKey(true)
+  const me = fam?.members.find((m) => m.userId === auth.user?.id)
+  if (fam && ring && me) {
+    const mine = { ...me, ...ownAccountKey() }
+    await receive(await api<FamilyResponse>('/api/family/share', { wraps: await wrapsFor(ring, fam.id, [mine]) }), {})
+  }
 }
 
 /**
@@ -225,9 +352,6 @@ export async function lockHousehold() {
 
 export type { Wrap }
 
-export async function createInvite(role: Role = 'household', sections: HelperSection[] = []): Promise<{ code: string; expiresAt: number }> {
-  return api('/api/family/invite', { role, sections })
-}
 
 /** Change your own display name (login and household) and, for household members, the household's name. */
 export async function renameHousehold(memberName: string, householdName?: string) {

@@ -266,6 +266,9 @@ export function locksWith(ring: Ring): Locks {
 
 export { newRing }
 
+/** This phone's current account key (public half), e.g. right after replacing it. */
+export const ownAccountKey = () => ({ pub: pub ?? undefined, fp: state.fp })
+
 /** My own copy of a ring, sealed to my account key. */
 export async function myWrap(ring: Ring, familyId: string): Promise<Wrap> {
   trust(familyId, [{ userId: state.userId!, fp: state.fp } as Member])
