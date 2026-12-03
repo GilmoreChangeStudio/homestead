@@ -47,6 +47,18 @@ export interface PlanDay extends Base {
   text?: string // free text, e.g. "Leftovers" or "Pizza night out"
 }
 
+export type EventKind = 'appointment' | 'meeting' | 'trip' | 'school' | 'birthday' | 'other'
+
+/** Something coming up: an appointment, a meeting, a trip. Not a full calendar. */
+export interface HomeEvent extends Base {
+  title: string
+  kind: EventKind
+  date: string // YYYY-MM-DD
+  endDate?: string // last day, for trips and other multi-day things
+  time?: string // "HH:MM"
+  forHelpers?: boolean // helpers who can see "Coming up" will see it
+}
+
 export type AgeGroup = 'baby' | 'little' | 'kid' | 'teen'
 
 export interface Kid extends Base {
@@ -87,23 +99,25 @@ export interface Collections {
   kids: Record<string, Kid>
   meals: Record<string, Meal>
   plan: Record<string, PlanDay>
+  events: Record<string, HomeEvent>
 }
 
 export type CollectionName = keyof Collections
 
-export const COLLECTIONS: CollectionName[] = ['todos', 'groceries', 'notes', 'kids', 'meals', 'plan']
+export const COLLECTIONS: CollectionName[] = ['todos', 'groceries', 'notes', 'kids', 'meals', 'plan', 'events']
 
 export interface HouseholdData extends Collections {
   settings: Settings
 }
 
 export type Role = 'household' | 'helper'
-export type HelperSection = 'outfits' | 'groceries' | 'notes' | 'meals'
+export type HelperSection = 'outfits' | 'groceries' | 'notes' | 'meals' | 'events'
 
 export const HELPER_SECTIONS: { id: HelperSection; label: string; hint: string }[] = [
   { id: 'outfits', label: 'What to wear & pickup', hint: 'Weather, outfit picks and school times' },
   { id: 'groceries', label: 'Grocery list', hint: 'They can add and check things off' },
   { id: 'meals', label: 'Dinner plan', hint: 'What’s for dinner this week' },
+  { id: 'events', label: 'Coming up you share with helpers', hint: 'Only items you mark “Share with helpers”' },
   { id: 'notes', label: 'Notes you share with helpers', hint: 'Only notes you mark “Share with helpers”' },
 ]
 
@@ -130,6 +144,7 @@ export const emptyCollections = (): Collections => ({
   kids: {},
   meals: {},
   plan: {},
+  events: {},
 })
 
 export const defaultSettings = (): Settings => ({

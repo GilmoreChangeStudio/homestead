@@ -13,6 +13,7 @@ export interface Access {
   notes: boolean
   outfits: boolean
   meals: boolean
+  events: boolean
   /** Edit kids, school days, weather place, meals. */
   manage: boolean
 }
@@ -34,6 +35,7 @@ export function useAccess(): Access {
     notes: has('notes'),
     outfits: has('outfits'),
     meals: has('meals'),
+    events: has('events'),
     manage: !helper,
   }
 }

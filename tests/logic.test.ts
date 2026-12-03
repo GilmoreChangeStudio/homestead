@@ -182,3 +182,29 @@ describe('meals', () => {
     expect(lines.find((l) => l.name === 'Milk')!.onList).toBe(true)
   })
 })
+
+describe('coming up', async () => {
+  const { upcoming, whenLabel } = await import('../src/lib/events')
+  const ev = (id: string, date: string, extra = {}) => ({ id, updatedAt: 1, title: id, kind: 'appointment' as const, date, ...extra })
+  const events = {
+    past: ev('past', '2026-12-01'),
+    today: ev('today', '2026-12-03', { time: '09:30' }),
+    soon: ev('soon', '2026-12-10'),
+    later: ev('later', '2027-01-20'),
+    trip: ev('trip', '2027-01-15', { kind: 'trip', endDate: '2027-01-19' }),
+    ongoing: ev('ongoing', '2026-12-02', { kind: 'trip', endDate: '2026-12-05' }),
+  }
+  it('shows the next two weeks plus trips on the horizon', () => {
+    expect(upcoming(events, '2026-12-03').map((e) => e.id)).toEqual(['ongoing', 'today', 'soon', 'trip'])
+  })
+  it('labels by how soon', () => {
+    expect(whenLabel(events.today, '2026-12-03').text).toBe('Today · 9:30 AM')
+    expect(whenLabel(events.ongoing, '2026-12-03').text).toBe('Day 2 of 4')
+    expect(whenLabel(events.trip, '2026-12-03').text).toBe('In 43 days')
+  })
+  it('helpers see only shared items, and only with the section on', () => {
+    const d = { ...doc(), events: { a: ev('a', '2026-12-04'), b: ev('b', '2026-12-04', { forHelpers: true }) } }
+    expect(Object.keys(viewFor(d, { ...grandma, sections: ['events'] }).events)).toEqual(['b'])
+    expect(viewFor(d, grandma).events).toEqual({})
+  })
+})

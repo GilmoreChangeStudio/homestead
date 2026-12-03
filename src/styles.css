@@ -1279,3 +1279,6 @@ textarea.input {
 .dinner-now .big-emoji {
   font-size: 38px;
 }
+.row .sub.soon {
+  color: var(--terracotta);
+}

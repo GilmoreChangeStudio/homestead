@@ -11,6 +11,9 @@ import { KidEditor } from './Pickers'
 import { useAccess } from '../lib/access'
 import { dinnerLabel } from '../lib/meals'
 import { PlanSheet } from './Dinners'
+import { ComingUpCard } from './ComingUp'
+import { eventLine, kindEmoji } from '../lib/events'
+import type { HomeEvent } from '../shared/model'
 import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
 
 export type Go = (tab: 'today' | 'lists' | 'notes' | 'home', sub?: string) => void
@@ -28,6 +31,7 @@ export function Today({ go }: { go: Go }) {
   const todosMap = useStore((s) => s.todos)
   const groceriesMap = useStore((s) => s.groceries)
   const notesMap = useStore((s) => s.notes)
+  const eventsMap = useStore((s) => s.events)
   const family = useStore((s) => s.family)
   const { user } = useAuth()
   const sync = useSyncStatus()
@@ -61,7 +65,9 @@ export function Today({ go }: { go: Go }) {
     [notesMap],
   )
 
-  const alert = pickAlert(phase, forecast, settings, schoolToday, schoolTomorrow)
+  const alert =
+    pickAlert(phase, forecast, settings, schoolToday, schoolTomorrow) ?? (access.events ? eventAlert(phase, eventsMap, now) : null)
+  const comingUp = (emptyPrompt = false) => access.events && <ComingUpCard emptyPrompt={emptyPrompt} />
   const firstName = user?.name?.split(' ')[0]
   const dateLine = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
   const hi = nowPhase === 'morning' && now.getHours() < 5 ? 'Up early' : nowPhase === 'pickup' && !firstName ? 'Afternoon' : hero.hi
@@ -120,6 +126,7 @@ export function Today({ go }: { go: Go }) {
             {weather}
             {dress('m', false)}
             {todoCard()}
+            {comingUp()}
             {dinner('today')}
             {grocery}
             {notesCard}
@@ -129,6 +136,7 @@ export function Today({ go }: { go: Go }) {
         {phase === 'midday' && (
           <>
             {todoCard('Still to do today')}
+            {comingUp()}
             {dinner('today')}
             <CaptureCard />
             {grocery}
@@ -142,6 +150,7 @@ export function Today({ go }: { go: Go }) {
             {access.outfits && <PickupCard forecast={forecast} settings={settings} units={units} />}
             {dinner('today')}
             {todoCard('Left for today')}
+            {comingUp()}
             {grocery}
             {notesCard}
           </>
@@ -152,6 +161,7 @@ export function Today({ go }: { go: Go }) {
             {access.todos && (
               <EveningReset todos={todos} tomorrowTodos={tomorrowTodos} schoolTomorrow={schoolTomorrow} scheduleOn={scheduleOf(settings.schedule).enabled} />
             )}
+            {comingUp(true)}
             {dinner('tomorrow')}
             {dress('e', true)}
             <TomorrowWeather forecast={forecast} units={units} />
@@ -164,6 +174,23 @@ export function Today({ go }: { go: Go }) {
       </div>
     </>
   )
+}
+
+/** If the weather is quiet, the hero line points at what's on the calendar instead. */
+function eventAlert(phase: Phase, events: Record<string, HomeEvent>, now: Date): HeadsUp | null {
+  const today = ymd(now)
+  const tomorrow = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
+  const live = Object.values(events).filter((e) => !e.deleted)
+  const byTime = (a: HomeEvent, b: HomeEvent) => (a.time ?? '99').localeCompare(b.time ?? '99')
+  if (phase === 'evening') {
+    const next = live.filter((e) => e.date === tomorrow).sort(byTime)[0]
+    if (!next) return null
+    if (next.kind === 'trip') return { emoji: '✈️', text: `${next.title} starts tomorrow.` }
+    return { emoji: kindEmoji(next.kind), text: `Tomorrow: ${eventLine(next)}.` }
+  }
+  const nowHM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+  const next = live.filter((e) => e.date === today && e.kind !== 'trip' && (!e.time || e.time >= nowHM)).sort(byTime)[0]
+  return next ? { emoji: kindEmoji(next.kind), text: `Today: ${eventLine(next)}.` } : null
 }
 
 function pickAlert(phase: Phase, forecast: Forecast | null, settings: Settings, schoolToday: boolean, schoolTomorrow: boolean): HeadsUp | null {

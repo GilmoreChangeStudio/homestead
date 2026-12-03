@@ -7,6 +7,7 @@ import {
   type HouseholdData,
   type Member,
   type Note,
+  type HomeEvent,
 } from './model.ts'
 
 // Who can see and change what. This runs on the server, so a helper's phone
@@ -19,6 +20,7 @@ const HELPER_COLLECTIONS: Record<HelperSection, CollectionName[]> = {
   groceries: ['groceries'],
   meals: ['meals', 'plan'],
   notes: ['notes'],
+  events: ['events'],
 }
 
 export function visibleCollections(m: Member): Set<CollectionName> {
@@ -31,6 +33,7 @@ export function visibleCollections(m: Member): Set<CollectionName> {
 function canSeeItem(m: Member, c: CollectionName, item: Base): boolean {
   if (item.ownerOnly && item.ownerOnly !== m.userId) return false
   if (roleOf(m) === 'helper' && c === 'notes' && !(item as Note).forHelpers && item.ownerOnly !== m.userId) return false
+  if (roleOf(m) === 'helper' && c === 'events' && !(item as HomeEvent).forHelpers) return false
   return true
 }
 

@@ -382,7 +382,7 @@ function Members() {
 
 function sectionSummary(sections: HelperSection[] = []) {
   if (!sections.length) return 'nothing shared yet'
-  const short: Record<HelperSection, string> = { outfits: 'outfits', groceries: 'groceries', meals: 'dinners', notes: 'notes' }
+  const short: Record<HelperSection, string> = { outfits: 'outfits', groceries: 'groceries', meals: 'dinners', events: 'coming up', notes: 'notes' }
   return `sees ${sections.map((s) => short[s]).join(', ')}`
 }
 
