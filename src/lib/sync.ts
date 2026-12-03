@@ -1,6 +1,6 @@
 import * as identity from '@netlify/identity'
 import { useSyncExternalStore } from 'react'
-import type { FamilyDoc, HouseholdData } from '../shared/model'
+import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
 import { store } from './store'
 
 // ---- Auth -----------------------------------------------------------------
@@ -142,8 +142,18 @@ export async function joinFamily(code: string) {
   if (family) store.applyServer(family, store.allData(), familyMeta(family))
 }
 
-export async function createInvite(): Promise<{ code: string; expiresAt: number }> {
-  return api('/api/family/invite', {})
+export async function createInvite(role: Role = 'household', sections: HelperSection[] = []): Promise<{ code: string; expiresAt: number }> {
+  return api('/api/family/invite', { role, sections })
+}
+
+export async function updateMember(userId: string, role: Role, sections: HelperSection[]) {
+  const { family } = await api<FamilyResponse>('/api/family/update-member', { userId, role, sections })
+  if (family) store.set({ family: familyMeta(family) })
+}
+
+export async function removeMember(userId: string) {
+  const { family } = await api<FamilyResponse>('/api/family/remove-member', { userId })
+  if (family) store.set({ family: familyMeta(family) })
 }
 
 export async function deleteAccount() {

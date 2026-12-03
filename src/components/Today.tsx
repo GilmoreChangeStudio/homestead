@@ -8,7 +8,10 @@ import { describe, hourLabel, isRainCode, toUnit, weatherEmoji, type Forecast } 
 import { addGrocery } from '../lib/groceries'
 import type { Grocery, Kid, Settings, Todo } from '../shared/model'
 import { KidEditor } from './Pickers'
-import { Check, dueLabel, Sheet, todayStr, tomorrowStr } from './ui'
+import { useAccess } from '../lib/access'
+import { dinnerLabel } from '../lib/meals'
+import { PlanSheet } from './Dinners'
+import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
 
 export type Go = (tab: 'today' | 'lists' | 'notes' | 'home', sub?: string) => void
 
@@ -29,6 +32,7 @@ export function Today({ go }: { go: Go }) {
   const { user } = useAuth()
   const sync = useSyncStatus()
   const { forecast, error } = useForecast(settings.place)
+  const access = useAccess()
 
   const now = new Date()
   const nowPhase = phaseAt(now, settings.schedule)
@@ -63,8 +67,13 @@ export function Today({ go }: { go: Go }) {
   const hi = nowPhase === 'morning' && now.getHours() < 5 ? 'Up early' : nowPhase === 'pickup' && !firstName ? 'Afternoon' : hero.hi
 
   const weather = <WeatherCard forecast={forecast} error={error} units={units} hasPlace={!!settings.place} go={go} />
-  const grocery = <GroceryPeek groceries={groceries} go={go} title={phase === 'midday' || phase === 'pickup' ? 'On the way home?' : 'Groceries'} />
-  const notesCard = notes.length > 0 && <NotesPeek notes={notes} go={go} />
+  const grocery = access.groceries && (
+    <GroceryPeek groceries={groceries} go={go} title={phase === 'midday' || phase === 'pickup' ? 'On the way home?' : 'Groceries'} />
+  )
+  const notesCard = access.notes && notes.length > 0 && <NotesPeek notes={notes} go={go} />
+  const dinner = (when: 'today' | 'tomorrow') => access.meals && <DinnerCard date={when === 'today' ? today : tomorrow} when={when} go={go} />
+  const todoCard = (title?: string) => access.todos && <TodoCard todos={todos} go={go} title={title} />
+  const dress = (key: string, tmrw: boolean) => access.outfits && <DressCard key={key} kids={kids} forecast={forecast} defaultTomorrow={tmrw} />
 
   return (
     <>
@@ -109,8 +118,9 @@ export function Today({ go }: { go: Go }) {
         {phase === 'morning' && (
           <>
             {weather}
-            <DressCard key="m" kids={kids} forecast={forecast} defaultTomorrow={false} />
-            <TodoCard todos={todos} go={go} />
+            {dress('m', false)}
+            {todoCard()}
+            {dinner('today')}
             {grocery}
             {notesCard}
           </>
@@ -118,7 +128,8 @@ export function Today({ go }: { go: Go }) {
 
         {phase === 'midday' && (
           <>
-            <TodoCard todos={todos} go={go} title="Still to do today" />
+            {todoCard('Still to do today')}
+            {dinner('today')}
             <CaptureCard />
             {grocery}
             {weather}
@@ -128,8 +139,9 @@ export function Today({ go }: { go: Go }) {
 
         {phase === 'pickup' && (
           <>
-            <PickupCard forecast={forecast} settings={settings} units={units} />
-            <TodoCard todos={todos} go={go} title="Left for today" />
+            {access.outfits && <PickupCard forecast={forecast} settings={settings} units={units} />}
+            {dinner('today')}
+            {todoCard('Left for today')}
             {grocery}
             {notesCard}
           </>
@@ -137,15 +149,18 @@ export function Today({ go }: { go: Go }) {
 
         {phase === 'evening' && (
           <>
-            <EveningReset todos={todos} tomorrowTodos={tomorrowTodos} schoolTomorrow={schoolTomorrow} scheduleOn={scheduleOf(settings.schedule).enabled} />
-            <DressCard key="e" kids={kids} forecast={forecast} defaultTomorrow />
+            {access.todos && (
+              <EveningReset todos={todos} tomorrowTodos={tomorrowTodos} schoolTomorrow={schoolTomorrow} scheduleOn={scheduleOf(settings.schedule).enabled} />
+            )}
+            {dinner('tomorrow')}
+            {dress('e', true)}
             <TomorrowWeather forecast={forecast} units={units} />
             {grocery}
             {notesCard}
           </>
         )}
 
-        <SchoolToggle settings={settings} />
+        {access.manage && <SchoolToggle settings={settings} />}
       </div>
     </>
   )
@@ -223,7 +238,10 @@ function PickupCard({ forecast, settings, units }: { forecast: Forecast | null; 
 }
 
 function CaptureCard() {
-  const [kind, setKind] = useState<'todo' | 'grocery' | 'note'>('grocery')
+  const access = useAccess()
+  const kinds = (['grocery', 'todo', 'note'] as const).filter((k) => (k === 'grocery' ? access.groceries : k === 'todo' ? access.todos : access.notes))
+  const [picked, setKind] = useState<'todo' | 'grocery' | 'note'>('grocery')
+  const kind = kinds.includes(picked) ? picked : kinds[0]
   const [text, setText] = useState('')
   const [saved, setSaved] = useState<string | null>(null)
   const save = () => {
@@ -231,10 +249,11 @@ function CaptureCard() {
     if (!t) return
     if (kind === 'todo') store.upsert('todos', { id: uid(), updatedAt: 0, title: t, done: false, due: todayStr() })
     if (kind === 'grocery') for (const name of t.split(',').map((x) => x.trim()).filter(Boolean)) addGrocery(name)
-    if (kind === 'note') store.upsert('notes', { id: uid(), updatedAt: 0, text: t, createdAt: Date.now() })
+    if (kind === 'note') store.upsert('notes', { id: uid(), updatedAt: 0, text: t, createdAt: Date.now(), forHelpers: access.helper || undefined })
     setText('')
     setSaved(kind === 'todo' ? 'Added to today' : kind === 'grocery' ? 'On the list' : 'Saved')
   }
+  if (!kind) return null
   return (
     <section className="card" aria-label="Quick capture">
       <div className="card-head">
@@ -242,7 +261,7 @@ function CaptureCard() {
         {saved && <span className="ok">✓ {saved}</span>}
       </div>
       <div className="pills" role="group" aria-label="Type" style={{ marginBottom: 10 }}>
-        {(['grocery', 'todo', 'note'] as const).map((k) => (
+        {kinds.map((k) => (
           <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
             {k === 'grocery' ? '🛒 Grocery' : k === 'todo' ? '✅ To-do' : '📝 Note'}
           </button>
@@ -306,7 +325,7 @@ function EveningReset({ todos, tomorrowTodos, schoolTomorrow, scheduleOn }: { to
             {leftover.slice(0, 5).map((t) => (
               <li key={t.id} className="row">
                 <Check on={false} label={`Done: ${t.title}`} onToggle={() => store.update('todos', t.id, completion(t, today))} />
-                <span className="txt">{t.title}</span>
+                <span className="txt">{t.title}{t.ownerOnly && <Lock />}</span>
                 <button className="x" style={{ fontSize: 13, width: 'auto', padding: '0 8px', opacity: 1 }} onClick={() => store.update('todos', t.id, { due: tomorrow })}>
                   Tomorrow ›
                 </button>
@@ -637,6 +656,7 @@ function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title
                 <Check on={t.done} label={`Done: ${t.title}`} onToggle={() => store.update('todos', t.id, completion(t, todayStr()))} />
                 <span className="txt">
                   {t.title}
+                  {t.ownerOnly && <Lock />}
                   {t.repeat && <span className="repeat" aria-label="repeats"> ↻</span>}
                   {due && due.late && <span className="sub late">{due.text}</span>}
                 </span>
@@ -651,6 +671,79 @@ function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title
         <button className="textlink" onClick={() => go('lists', 'todos')}>
           +{todos.length - 7} more
         </button>
+      )}
+    </section>
+  )
+}
+
+/** "Tonight: tacos" — or a quick way to decide. */
+function DinnerCard({ date, when, go }: { date: string; when: 'today' | 'tomorrow'; go: Go }) {
+  const plan = useStore((s) => s.plan)
+  const mealsMap = useStore((s) => s.meals)
+  const access = useAccess()
+  const [sheet, setSheet] = useState<{ pick?: string } | null>(null)
+  const label = dinnerLabel(date, plan, mealsMap)
+  const favorites = useMemo(
+    () =>
+      live(mealsMap)
+        .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name))
+        .slice(0, 6),
+    [mealsMap],
+  )
+  const title = when === 'today' ? 'Tonight' : 'Tomorrow night'
+  if (!label && !access.manage) return null
+  const meals = live(mealsMap)
+  return (
+    <section className="card dinner" aria-label={`Dinner ${when}`}>
+      <div className="card-head">
+        <span className="eyebrow">{title}</span>
+        <button className="link" onClick={() => go('lists', 'dinners')}>
+          Week
+        </button>
+      </div>
+      {label ? (
+        <button className="dinner-now" disabled={!access.manage} onClick={() => setSheet({})}>
+          <span className="big-emoji" aria-hidden>
+            {label.emoji}
+          </span>
+          <span>{label.name}</span>
+        </button>
+      ) : (
+        <>
+          <h2 style={{ margin: '0 0 10px' }}>What’s for dinner?</h2>
+          {favorites.length ? (
+            <div className="chips" style={{ marginTop: 0 }}>
+              {favorites.map((m) => (
+                <button
+                  key={m.id}
+                  className="chip pick"
+                  onClick={() => {
+                    store.upsert('plan', { id: date, updatedAt: plan[date]?.updatedAt ?? 0, mealId: m.id })
+                    setSheet({ pick: m.id })
+                  }}
+                >
+                  {m.emoji || '🍽️'} {m.name}
+                </button>
+              ))}
+              <button className="chip pick" onClick={() => setSheet({})}>
+                Something else…
+              </button>
+            </div>
+          ) : (
+            <button className="btn ghost block" onClick={() => go('lists', 'dinners')}>
+              Plan this week’s dinners
+            </button>
+          )}
+        </>
+      )}
+      {sheet && (
+        <PlanSheet
+          date={date}
+          label={when === 'today' ? 'Tonight' : 'Tomorrow'}
+          meals={meals}
+          initialPick={sheet.pick}
+          onClose={() => setSheet(null)}
+        />
       )}
     </section>
   )

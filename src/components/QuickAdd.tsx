@@ -1,12 +1,16 @@
 import { useState } from 'react'
 import { store, uid } from '../lib/store'
 import { addGrocery } from '../lib/groceries'
+import { useAccess } from '../lib/access'
 import { Sheet, todayStr } from './ui'
 
 export type Kind = 'todo' | 'grocery' | 'note'
 
 export function QuickAdd({ onClose, initial = 'todo' }: { onClose: () => void; initial?: Kind }) {
-  const [kind, setKind] = useState<Kind>(initial)
+  const access = useAccess()
+  const allowed = (k: Kind) => (k === 'todo' ? access.todos : k === 'grocery' ? access.groceries : access.notes)
+  const [picked, setKind] = useState<Kind>(initial)
+  const kind: Kind = allowed(picked) ? picked : (['todo', 'grocery', 'note'] as Kind[]).find(allowed) ?? 'note'
   const [text, setText] = useState('')
   const [saved, setSaved] = useState<string | null>(null)
 
@@ -17,7 +21,7 @@ export function QuickAdd({ onClose, initial = 'todo' }: { onClose: () => void; i
     if (kind === 'grocery')
       for (const name of t.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))
         addGrocery(name)
-    if (kind === 'note') store.upsert('notes', { id: uid(), updatedAt: 0, text: t, createdAt: Date.now() })
+    if (kind === 'note') store.upsert('notes', { id: uid(), updatedAt: 0, text: t, createdAt: Date.now(), forHelpers: access.helper || undefined })
     setText('')
     setSaved(kind === 'todo' ? 'Added to today' : kind === 'grocery' ? 'On the grocery list' : 'Note saved')
   }
@@ -25,15 +29,21 @@ export function QuickAdd({ onClose, initial = 'todo' }: { onClose: () => void; i
   return (
     <Sheet title="Quick add" onClose={onClose}>
       <div className="kinds" role="group" aria-label="Type">
-        <button aria-pressed={kind === 'todo'} onClick={() => setKind('todo')}>
-          ✅ To-do
-        </button>
-        <button aria-pressed={kind === 'grocery'} onClick={() => setKind('grocery')}>
-          🛒 Grocery
-        </button>
-        <button aria-pressed={kind === 'note'} onClick={() => setKind('note')}>
-          📝 Note
-        </button>
+        {access.todos && (
+          <button aria-pressed={kind === 'todo'} onClick={() => setKind('todo')}>
+            ✅ To-do
+          </button>
+        )}
+        {access.groceries && (
+          <button aria-pressed={kind === 'grocery'} onClick={() => setKind('grocery')}>
+            🛒 Grocery
+          </button>
+        )}
+        {access.notes && (
+          <button aria-pressed={kind === 'note'} onClick={() => setKind('note')}>
+            📝 Note
+          </button>
+        )}
       </div>
       <textarea
         className="input"

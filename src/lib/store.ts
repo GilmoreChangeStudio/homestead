@@ -124,7 +124,17 @@ export const store = {
   },
   /** Fold the server's copy in, keeping any edit made while the request was in flight. */
   applyServer(server: HouseholdData, sent: Partial<HouseholdData>, family: AppState['family']) {
-    const merged = mergeHousehold(state, server)
+    // The server copy is the truth for what this person can see: start from it
+    // (so anything hidden or removed disappears here too), then lay any
+    // still-unsent local edits on top.
+    const merged = { ...mergeHousehold(state, { settings: server.settings }) } as AppState
+    for (const c of COLLECTIONS) {
+      const map: Record<string, Base> = { ...(server[c] as Record<string, Base>) }
+      for (const [id, item] of Object.entries(state[c] as Record<string, Base>)) {
+        if (state.dirty[`${c}:${id}`] && (!map[id] || item.updatedAt > map[id].updatedAt)) map[id] = item
+      }
+      ;(merged as unknown as Record<string, unknown>)[c] = map
+    }
     const dirty: Record<string, true> = {}
     for (const key of Object.keys(state.dirty)) {
       if (key === 'settings') {

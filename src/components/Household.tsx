@@ -12,14 +12,19 @@ import {
   signOut,
   signUp,
   syncNow,
+  removeMember,
+  updateMember,
   useAuth,
 } from '../lib/sync'
+import { useAccess } from '../lib/access'
+import { roleOf } from '../shared/access'
+import { HELPER_SECTIONS, type HelperSection, type Member, type Role } from '../shared/model'
 import type { Kid } from '../shared/model'
 import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
 import { PrivacySheet } from './Privacy'
 import { scheduleOf } from '../lib/day'
 import type { Schedule } from '../shared/model'
-import { Switch } from './ui'
+import { Check, Switch } from './ui'
 import { Sheet } from './ui'
 
 export const PENDING_JOIN = 'hs:join'
@@ -31,6 +36,7 @@ export function Household({ focus }: { focus?: string }) {
   const [editing, setEditing] = useState<Kid | 'new' | null>(focus === 'kids' && kids.length === 0 ? 'new' : null)
   const [placeOpen, setPlaceOpen] = useState(focus === 'place')
   const [privacy, setPrivacy] = useState(false)
+  const access = useAccess()
 
   return (
     <div className="page">
@@ -38,19 +44,22 @@ export function Household({ focus }: { focus?: string }) {
 
       <Sharing />
 
+      {access.outfits && (
       <section className="card">
         <div className="card-head">
           <h2>Kids</h2>
-          <button className="link" onClick={() => setEditing('new')}>
-            + Add
-          </button>
+          {access.manage && (
+            <button className="link" onClick={() => setEditing('new')}>
+              + Add
+            </button>
+          )}
         </div>
         {kids.length === 0 && (
           <div className="empty">Optional. Add one to get an outfit pick for each kid. A nickname and an age range is all it takes.</div>
         )}
         <ul className="rows">
           {kids.map((k) => (
-            <li key={k.id} className="row" onClick={() => setEditing(k)} style={{ cursor: 'pointer' }}>
+            <li key={k.id} className="row" onClick={() => access.manage && setEditing(k)} style={{ cursor: access.manage ? 'pointer' : undefined }}>
               <span className="avatar" style={{ background: k.color }} aria-hidden>
                 {k.name.slice(0, 1).toUpperCase()}
               </span>
@@ -61,13 +70,14 @@ export function Household({ focus }: { focus?: string }) {
                   {k.runsCold ? ' · runs cold' : ''}
                 </span>
               </span>
-              <span className="muted">›</span>
+              {access.manage && <span className="muted">›</span>}
             </li>
           ))}
         </ul>
       </section>
+      )}
 
-      <SchoolDays schedule={settings.schedule} />
+      {access.manage && <SchoolDays schedule={settings.schedule} />}
 
       <section className="card">
         <div className="card-head">
@@ -77,9 +87,11 @@ export function Household({ focus }: { focus?: string }) {
           <span>
             📍 {settings.place?.name ?? <span className="muted">No location set</span>}
           </span>
-          <button className="btn small ghost" onClick={() => setPlaceOpen(true)}>
-            Change
-          </button>
+          {access.manage && (
+            <button className="btn small ghost" onClick={() => setPlaceOpen(true)}>
+              Change
+            </button>
+          )}
         </div>
         <div className="toggle">
           <span>Temperature</span>
@@ -281,36 +293,14 @@ function SetupHousehold() {
 function Members() {
   const family = useStore((s) => s.family)!
   const { user } = useAuth()
-  const [invite, setInvite] = useState<{ code: string; expiresAt: number } | null>(null)
+  const access = useAccess()
+  const [inviting, setInviting] = useState(false)
+  const [managing, setManaging] = useState<Member | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  const link = invite ? `${location.origin}/?join=${invite.code}` : ''
-
-  const makeInvite = async () => {
-    setErr(null)
-    try {
-      setInvite(await createInvite())
-    } catch (e) {
-      setErr((e as Error).message)
-    }
-  }
-
-  const share = async () => {
-    const text = `Join our household on The Homestead so we share the same lists: ${link}`
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'The Homestead', text, url: link })
-        return
-      } catch {
-        /* cancelled */
-      }
-    }
-    await navigator.clipboard?.writeText(link)
-    setCopied(true)
-  }
+  const sorted = [...family.members].sort((a, b) => Number(roleOf(a) === 'helper') - Number(roleOf(b) === 'helper') || a.joinedAt - b.joinedAt)
 
   return (
     <section className="card">
@@ -320,32 +310,38 @@ function Members() {
           Refresh
         </button>
       </div>
-      {family.members.map((m) => (
-        <div key={m.userId} className="member">
-          <span className="avatar" style={{ background: 'var(--sage)' }} aria-hidden>
-            {m.name.slice(0, 1).toUpperCase()}
-          </span>
-          <span>
-            <b>{m.name}</b>
-            {m.userId === user?.id && <span className="muted"> (you)</span>}
-          </span>
-        </div>
-      ))}
-      {!invite ? (
-        <button className="btn block" style={{ marginTop: 10 }} onClick={makeInvite}>
+      {sorted.map((m) => {
+        const helper = roleOf(m) === 'helper'
+        const mine = m.userId === user?.id
+        const canEdit = access.manage && !mine
+        return (
+          <div
+            key={m.userId}
+            className="member"
+            onClick={() => canEdit && setManaging(m)}
+            style={{ cursor: canEdit ? 'pointer' : undefined }}
+          >
+            <span className="avatar" style={{ background: helper ? 'var(--sky, #4f8fbf)' : 'var(--sage)' }} aria-hidden>
+              {m.name.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="txt">
+              <b>{m.name}</b>
+              {mine && <span className="muted"> (you)</span>}
+              <span className="sub">{helper ? `Helper · ${sectionSummary(m.sections)}` : 'Household'}</span>
+            </span>
+            {canEdit && <span className="muted">›</span>}
+          </div>
+        )
+      })}
+      {access.manage && (
+        <button className="btn block" style={{ marginTop: 10 }} onClick={() => setInviting(true)}>
           Invite someone
         </button>
-      ) : (
-        <div style={{ marginTop: 10 }}>
-          <div className="label">Send them this link, or the code</div>
-          <div className="code">{invite.code}</div>
-          <button className="btn block" onClick={share}>
-            {copied ? 'Link copied' : 'Share invite link'}
-          </button>
-          <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
-            Works for 7 days. Anyone with the link can join, so send it only to people in your household.
-          </div>
-        </div>
+      )}
+      {access.helper && (
+        <p className="muted" style={{ fontSize: 14 }}>
+          You’re a helper here. You see what the household chose to share with you.
+        </p>
       )}
       {err && <p className="error">{err}</p>}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}>
@@ -359,6 +355,8 @@ function Members() {
       <button className="textlink" style={{ color: 'var(--muted)', paddingLeft: 0, fontSize: 14 }} onClick={() => setConfirmDelete(true)}>
         Delete my account
       </button>
+      {inviting && <InviteSheet onClose={() => setInviting(false)} />}
+      {managing && <MemberSheet member={managing} onClose={() => setManaging(null)} />}
       {confirmDelete && <DeleteAccountSheet onClose={() => setConfirmDelete(false)} />}
       {confirmLeave && (
         <Sheet title="Leave this household?" onClose={() => setConfirmLeave(false)}>
@@ -379,6 +377,166 @@ function Members() {
         </Sheet>
       )}
     </section>
+  )
+}
+
+function sectionSummary(sections: HelperSection[] = []) {
+  if (!sections.length) return 'nothing shared yet'
+  const short: Record<HelperSection, string> = { outfits: 'outfits', groceries: 'groceries', meals: 'dinners', notes: 'notes' }
+  return `sees ${sections.map((s) => short[s]).join(', ')}`
+}
+
+function SectionPicker({ value, onChange }: { value: HelperSection[]; onChange: (v: HelperSection[]) => void }) {
+  return (
+    <ul className="rows section-pick">
+      {HELPER_SECTIONS.map((s) => {
+        const on = value.includes(s.id)
+        return (
+          <li key={s.id} className="row">
+            <Check on={on} label={s.label} onToggle={() => onChange(on ? value.filter((x) => x !== s.id) : [...value, s.id])} />
+            <span className="txt">
+              {s.label}
+              <span className="sub">{s.hint}</span>
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function RolePicker({ role, onChange }: { role: Role; onChange: (r: Role) => void }) {
+  return (
+    <div className="role-pick" role="group" aria-label="Access">
+      <button aria-pressed={role === 'household'} onClick={() => onChange('household')}>
+        <b>🏠 Household</b>
+        <span>Partner or co-parent. Sees and edits everything shared.</span>
+      </button>
+      <button aria-pressed={role === 'helper'} onClick={() => onChange('helper')}>
+        <b>🤝 Helper</b>
+        <span>Grandparent, sitter, nanny. Sees only what you pick.</span>
+      </button>
+    </div>
+  )
+}
+
+function InviteSheet({ onClose }: { onClose: () => void }) {
+  const [role, setRole] = useState<Role>('household')
+  const [sections, setSections] = useState<HelperSection[]>(['outfits', 'groceries'])
+  const [invite, setInvite] = useState<{ code: string; expiresAt: number } | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const link = invite ? `${location.origin}/?join=${invite.code}` : ''
+
+  const make = async () => {
+    setErr(null)
+    try {
+      setInvite(await createInvite(role, sections))
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
+  const share = async () => {
+    const text =
+      role === 'helper'
+        ? `Here’s an invite to see a few things from our household on The Homestead: ${link}`
+        : `Join our household on The Homestead so we share the same lists: ${link}`
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'The Homestead', text, url: link })
+        return
+      } catch {
+        /* cancelled */
+      }
+    }
+    await navigator.clipboard?.writeText(link)
+    setCopied(true)
+  }
+
+  return (
+    <Sheet title={invite ? (role === 'helper' ? 'Helper invite ready' : 'Invite ready') : 'Invite someone'} onClose={onClose}>
+      {!invite ? (
+        <>
+          <RolePicker role={role} onChange={setRole} />
+          {role === 'helper' && (
+            <>
+              <div className="label" style={{ margin: '14px 0 4px' }}>
+                What they can see
+              </div>
+              <SectionPicker value={sections} onChange={setSections} />
+              <p className="muted" style={{ fontSize: 13 }}>
+                Helpers never see your to-dos, private items, or anyone’s email. You can change this any time.
+              </p>
+            </>
+          )}
+          {err && <p className="error">{err}</p>}
+          <button className="btn block" style={{ marginTop: 12 }} disabled={role === 'helper' && !sections.length} onClick={make}>
+            Create invite link
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="label">Send them this link, or the code</div>
+          <div className="code">{invite.code}</div>
+          <button className="btn block" onClick={share}>
+            {copied ? 'Link copied' : 'Share invite link'}
+          </button>
+          <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+            Works for 7 days. Anyone with the link can join with this access, so send it only to the person you mean.
+          </div>
+        </>
+      )}
+    </Sheet>
+  )
+}
+
+function MemberSheet({ member, onClose }: { member: Member; onClose: () => void }) {
+  const [role, setRole] = useState<Role>(roleOf(member))
+  const [sections, setSections] = useState<HelperSection[]>(member.sections ?? [])
+  const [busy, setBusy] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    setErr(null)
+    try {
+      await fn()
+      onClose()
+    } catch (e) {
+      setErr((e as Error).message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title={member.name} onClose={onClose}>
+      <RolePicker role={role} onChange={setRole} />
+      {role === 'helper' && (
+        <>
+          <div className="label" style={{ margin: '14px 0 4px' }}>
+            What they can see
+          </div>
+          <SectionPicker value={sections} onChange={setSections} />
+        </>
+      )}
+      {err && <p className="error">{err}</p>}
+      <button className="btn block" style={{ marginTop: 12 }} disabled={busy} onClick={() => run(() => updateMember(member.userId, role, sections))}>
+        Save
+      </button>
+      {!confirmRemove ? (
+        <button className="textlink" style={{ color: 'var(--muted)', paddingLeft: 0, marginTop: 8 }} onClick={() => setConfirmRemove(true)}>
+          Remove from household
+        </button>
+      ) : (
+        <div className="leftover" style={{ marginTop: 12 }}>
+          <p style={{ marginTop: 0 }}>
+            {member.name} will lose access right away. Their phone clears the household the next time it syncs.
+          </p>
+          <button className="btn block" disabled={busy} onClick={() => run(() => removeMember(member.userId))}>
+            Remove {member.name}
+          </button>
+        </div>
+      )}
+    </Sheet>
   )
 }
 

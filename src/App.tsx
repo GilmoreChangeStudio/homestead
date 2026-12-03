@@ -8,6 +8,7 @@ import { Today, type Go } from './components/Today'
 import { Icon } from './components/ui'
 import { store, useStore } from './lib/store'
 import { useAuth } from './lib/sync'
+import { useAccess } from './lib/access'
 
 type Tab = 'today' | 'lists' | 'notes' | 'home'
 
@@ -15,6 +16,7 @@ export default function App() {
   const onboarded = useStore((s) => s.onboarded)
   const family = useStore((s) => s.family)
   const { user } = useAuth()
+  const access = useAccess()
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<string | undefined>()
   // Home-screen shortcuts open the app at /?add=grocery (or todo, note).
@@ -65,11 +67,13 @@ export default function App() {
 
       <nav className="tabbar" aria-label="Main">
         <TabButton id="today" tab={tab} go={go} label="Today" icon={<Icon.sun />} />
-        <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />
-        <button className="fab" aria-label="Quick add" onClick={() => setAdding('todo')}>
-          +
-        </button>
-        <TabButton id="notes" tab={tab} go={go} label="Notes" icon={<Icon.note />} />
+        {(access.todos || access.groceries || access.meals) && <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />}
+        {(access.todos || access.groceries || access.notes) && (
+          <button className="fab" aria-label="Quick add" onClick={() => setAdding(access.todos ? 'todo' : access.groceries ? 'grocery' : 'note')}>
+            +
+          </button>
+        )}
+        {access.notes && <TabButton id="notes" tab={tab} go={go} label="Notes" icon={<Icon.note />} />}
         <TabButton id="home" tab={tab} go={go} label="Household" icon={<Icon.home />} />
       </nav>
 

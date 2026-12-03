@@ -4,10 +4,17 @@ import { completion, REPEAT_LABELS } from '../lib/day'
 import { live, store, uid, useStore } from '../lib/store'
 import type { Grocery, Repeat, Todo } from '../shared/model'
 import { addGrocery } from '../lib/groceries'
-import { Check, dueLabel, Sheet, Switch, todayStr, tomorrowStr } from './ui'
+import { useAccess } from '../lib/access'
+import { Dinners } from './Dinners'
+import { Check, Lock,  dueLabel, Sheet, Switch, todayStr, tomorrowStr } from './ui'
+
+type ListTab = 'todos' | 'groceries' | 'dinners'
 
 export function Lists({ initial }: { initial?: string }) {
-  const [tab, setTab] = useState<'todos' | 'groceries'>(initial === 'groceries' ? 'groceries' : 'todos')
+  const access = useAccess()
+  const tabs = (['todos', 'groceries', 'dinners'] as ListTab[]).filter((t) => (t === 'todos' ? access.todos : t === 'groceries' ? access.groceries : access.meals))
+  const [picked, setTab] = useState<ListTab>((initial as ListTab) || 'todos')
+  const tab = tabs.includes(picked) ? picked : tabs[0]
   const todos = useStore((s) => s.todos)
   const groceries = useStore((s) => s.groceries)
   const openTodos = useMemo(() => live(todos).filter((t) => !t.done).length, [todos])
@@ -15,15 +22,26 @@ export function Lists({ initial }: { initial?: string }) {
   return (
     <div className="page">
       <h1 className="page-title">Lists</h1>
-      <div className="tabs-inline" role="group" aria-label="List">
-        <button aria-pressed={tab === 'todos'} onClick={() => setTab('todos')}>
-          To-do {openTodos > 0 && <span className="count">{openTodos}</span>}
-        </button>
-        <button aria-pressed={tab === 'groceries'} onClick={() => setTab('groceries')}>
-          Groceries {openGroceries > 0 && <span className="count">{openGroceries}</span>}
-        </button>
-      </div>
-      {tab === 'todos' ? <TodoList /> : <GroceryList />}
+      {tabs.length > 1 && (
+        <div className="tabs-inline" role="group" aria-label="List">
+          {access.todos && (
+            <button aria-pressed={tab === 'todos'} onClick={() => setTab('todos')}>
+              To-do {openTodos > 0 && <span className="count">{openTodos}</span>}
+            </button>
+          )}
+          {access.groceries && (
+            <button aria-pressed={tab === 'groceries'} onClick={() => setTab('groceries')}>
+              Groceries {openGroceries > 0 && <span className="count">{openGroceries}</span>}
+            </button>
+          )}
+          {access.meals && (
+            <button aria-pressed={tab === 'dinners'} onClick={() => setTab('dinners')}>
+              Dinners
+            </button>
+          )}
+        </div>
+      )}
+      {tab === 'todos' ? <TodoList /> : tab === 'groceries' ? <GroceryList /> : tab === 'dinners' ? <Dinners /> : <div className="empty">Nothing shared here yet.</div>}
     </div>
   )
 }
@@ -116,6 +134,7 @@ function TodoRow({ t, onEdit }: { t: Todo; onEdit: () => void }) {
       />
       <span className="txt" onClick={onEdit} style={{ cursor: 'pointer' }}>
         {t.title}
+        {t.ownerOnly && <Lock />}
         {(due || t.repeat) && !t.done && (
           <span className={`sub${due?.late ? ' late' : ''}`}>
             {[due?.text, t.repeat && `↻ ${REPEAT_LABELS[t.repeat]}`].filter(Boolean).join(' · ')}
@@ -133,10 +152,13 @@ function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
   const [title, setTitle] = useState(todo.title)
   const [due, setDue] = useState(todo.due ?? '')
   const [repeat, setRepeat] = useState<Repeat | undefined>(todo.repeat)
+  const access = useAccess()
+  const [mine, setMine] = useState(!!todo.ownerOnly)
   const save = () => {
     // A repeating to-do needs a date to repeat from.
     const d = due || (repeat ? todayStr() : '')
-    if (title.trim()) store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat })
+    if (title.trim())
+      store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat, ownerOnly: mine ? access.userId : undefined })
     onClose()
   }
   return (
@@ -162,6 +184,9 @@ function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
           </button>
         ))}
       </div>
+      {access.inFamily && (
+        <PrivateSwitch on={mine} onChange={setMine} what="to-do" />
+      )}
       <div style={{ display: 'flex', gap: 8 }}>
         <button className="btn ghost" onClick={() => (store.remove('todos', todo.id), onClose())}>
           Delete
@@ -313,5 +338,21 @@ function GroceryList() {
         </Sheet>
       )}
     </section>
+  )
+}
+
+export function PrivateSwitch({ on, onChange, what }: { on: boolean; onChange: (v: boolean) => void; what: string }) {
+  return (
+    <div className="toggle" style={{ marginBottom: 12 }}>
+      <div>
+        <b>
+          <Lock /> Just me
+        </b>
+        <div className="muted" style={{ fontSize: 14 }}>
+          Only you see this {what}. It’s never sent to anyone else’s phone.
+        </div>
+      </div>
+      <Switch on={on} onChange={onChange} label="Just me" />
+    </div>
   )
 }

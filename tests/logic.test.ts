@@ -98,3 +98,87 @@ describe('recurring', () => {
     expect(c.due).toBe('2026-12-10')
   })
 })
+
+// ---- helpers & private items ----
+import { allowedChanges, viewFor } from '../src/shared/access'
+import type { FamilyDoc, Member } from '../src/shared/model'
+import { shoppingFor, nextDays } from '../src/lib/meals'
+
+const parent: Member = { userId: 'p', name: 'Pat', email: 'p@x', joinedAt: 1, role: 'household' }
+const partner: Member = { userId: 'q', name: 'Quinn', email: 'q@x', joinedAt: 2 } // pre-roles member = household
+const grandma: Member = { userId: 'g', name: 'Gran', email: 'g@x', joinedAt: 3, role: 'helper', sections: ['groceries', 'notes', 'outfits'] }
+const item = (id: string, extra = {}) => ({ id, updatedAt: 10, ...extra })
+const doc = (): FamilyDoc => ({
+  id: 'f',
+  name: 'H',
+  createdAt: 0,
+  members: [parent, partner, grandma],
+  ...emptyCollections(),
+  settings: defaultSettings(),
+  todos: { t1: { ...item('t1'), title: 'Call vet', done: false }, t2: { ...item('t2', { ownerOnly: 'p' }), title: 'Gift for Quinn', done: false } },
+  groceries: { g1: { ...item('g1'), name: 'Milk', aisle: 'Dairy', checked: false } },
+  notes: {
+    n1: { ...item('n1'), text: 'Wifi password', createdAt: 1 },
+    n2: { ...item('n2', { forHelpers: true }), text: 'Bedtime 8pm', createdAt: 1 },
+    n3: { ...item('n3', { ownerOnly: 'p' }), text: 'Private', createdAt: 1 },
+  },
+  kids: { k1: { ...item('k1'), name: 'Kid 1', ageGroup: 'kid', runsCold: false, color: '#000' } },
+})
+
+describe('access', () => {
+  it('household members see everything except other people’s private items', () => {
+    const v = viewFor(doc(), partner)
+    expect(Object.keys(v.todos)).toEqual(['t1'])
+    expect(Object.keys(v.notes).sort()).toEqual(['n1', 'n2'])
+    expect(Object.keys(viewFor(doc(), parent).todos).sort()).toEqual(['t1', 't2'])
+  })
+  it('helpers see only chosen sections and shared notes, never to-dos or emails', () => {
+    const v = viewFor(doc(), grandma)
+    expect(v.todos).toEqual({})
+    expect(Object.keys(v.notes)).toEqual(['n2'])
+    expect(Object.keys(v.groceries)).toEqual(['g1'])
+    expect(Object.keys(v.kids)).toEqual(['k1'])
+    expect(v.members.find((m) => m.userId === 'p')!.email).toBeUndefined()
+    const noOutfits = viewFor(doc(), { ...grandma, sections: ['groceries'] })
+    expect(noOutfits.kids).toEqual({})
+    expect(noOutfits.notes).toEqual({})
+  })
+  it('helpers can only write groceries and shared notes', () => {
+    const d = doc()
+    const out = allowedChanges(d, grandma, {
+      todos: { t9: { ...item('t9'), title: 'x', done: false } },
+      kids: { k1: { ...d.kids.k1, name: 'Changed' } },
+      groceries: { g2: { ...item('g2'), name: 'Eggs', aisle: 'Dairy', checked: false } },
+      notes: { n1: { ...d.notes.n1, text: 'hacked' }, n9: { ...item('n9'), text: 'Picked up at 3', createdAt: 1 } },
+      settings: { ...d.settings, units: 'C' },
+    })
+    expect(out.todos).toBeUndefined()
+    expect(out.kids).toBeUndefined()
+    expect(out.settings).toBeUndefined()
+    expect(Object.keys(out.groceries!)).toEqual(['g2'])
+    expect(Object.keys(out.notes!)).toEqual(['n9'])
+    expect(out.notes!.n9.forHelpers).toBe(true)
+  })
+  it('nobody can edit or claim someone else’s private item', () => {
+    const d = doc()
+    const out = allowedChanges(d, partner, {
+      todos: { t2: { ...d.todos.t2, title: 'peek', updatedAt: 99 }, t5: { ...item('t5', { ownerOnly: 'p' }), title: 'x', done: false } },
+    })
+    expect(out.todos).toEqual({})
+  })
+})
+
+describe('meals', () => {
+  it('collects ingredients for planned dinners, merged and flagged if already listed', () => {
+    const meals = {
+      m1: { id: 'm1', updatedAt: 1, name: 'Tacos', ingredients: ['Ground beef', 'Taco shells', 'Milk'] },
+      m2: { id: 'm2', updatedAt: 1, name: 'Chili', ingredients: ['ground beef', 'Beans'] },
+    }
+    const plan = { '2026-12-03': { id: '2026-12-03', updatedAt: 1, mealId: 'm1' }, '2026-12-04': { id: '2026-12-04', updatedAt: 1, mealId: 'm2' } }
+    const groceries = { g: { id: 'g', updatedAt: 1, name: 'milk', aisle: 'Dairy', checked: false } }
+    const lines = shoppingFor(nextDays(new Date(2026, 11, 3), 7), plan, meals, groceries)
+    expect(lines.map((l) => l.name)).toEqual(['Ground beef', 'Taco shells', 'Milk', 'Beans'])
+    expect(lines[0].meals).toEqual(['Tacos', 'Chili'])
+    expect(lines.find((l) => l.name === 'Milk')!.onList).toBe(true)
+  })
+})

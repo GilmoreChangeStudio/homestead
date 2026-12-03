@@ -6,6 +6,7 @@ export interface Base {
   id: string
   updatedAt: number
   deleted?: boolean
+  ownerOnly?: string // userId: a private item only its owner can see
 }
 
 export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'biweekly' | 'monthly'
@@ -30,6 +31,20 @@ export interface Note extends Base {
   text: string
   pinned?: boolean
   createdAt: number
+  forHelpers?: boolean // visible to helpers who can see notes
+}
+
+export interface Meal extends Base {
+  name: string
+  emoji?: string
+  ingredients: string[]
+  favorite?: boolean
+}
+
+/** One planned dinner. `id` is the date (YYYY-MM-DD). */
+export interface PlanDay extends Base {
+  mealId?: string
+  text?: string // free text, e.g. "Leftovers" or "Pizza night out"
 }
 
 export type AgeGroup = 'baby' | 'little' | 'kid' | 'teen'
@@ -70,21 +85,35 @@ export interface Collections {
   groceries: Record<string, Grocery>
   notes: Record<string, Note>
   kids: Record<string, Kid>
+  meals: Record<string, Meal>
+  plan: Record<string, PlanDay>
 }
 
 export type CollectionName = keyof Collections
 
-export const COLLECTIONS: CollectionName[] = ['todos', 'groceries', 'notes', 'kids']
+export const COLLECTIONS: CollectionName[] = ['todos', 'groceries', 'notes', 'kids', 'meals', 'plan']
 
 export interface HouseholdData extends Collections {
   settings: Settings
 }
+
+export type Role = 'household' | 'helper'
+export type HelperSection = 'outfits' | 'groceries' | 'notes' | 'meals'
+
+export const HELPER_SECTIONS: { id: HelperSection; label: string; hint: string }[] = [
+  { id: 'outfits', label: 'What to wear & pickup', hint: 'Weather, outfit picks and school times' },
+  { id: 'groceries', label: 'Grocery list', hint: 'They can add and check things off' },
+  { id: 'meals', label: 'Dinner plan', hint: 'What’s for dinner this week' },
+  { id: 'notes', label: 'Notes you share with helpers', hint: 'Only notes you mark “Share with helpers”' },
+]
 
 export interface Member {
   userId: string
   name: string
   email?: string
   joinedAt: number
+  role?: Role // missing means 'household' (members from before roles existed)
+  sections?: HelperSection[]
 }
 
 export interface FamilyDoc extends HouseholdData {
@@ -99,6 +128,8 @@ export const emptyCollections = (): Collections => ({
   groceries: {},
   notes: {},
   kids: {},
+  meals: {},
+  plan: {},
 })
 
 export const defaultSettings = (): Settings => ({

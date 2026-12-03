@@ -1,0 +1,71 @@
+import type { Grocery, Meal, PlanDay } from '../shared/model'
+import { ymd } from './day'
+
+/** A few weeknight standbys so the planner isn't empty on day one. Plain, generic ingredient lists. */
+export const STARTER_MEALS: Omit<Meal, 'id' | 'updatedAt'>[] = [
+  { name: 'Tacos', emoji: '🌮', ingredients: ['Ground beef', 'Taco shells', 'Shredded cheese', 'Lettuce', 'Tomatoes', 'Salsa', 'Sour cream'] },
+  { name: 'Spaghetti', emoji: '🍝', ingredients: ['Spaghetti', 'Pasta sauce', 'Ground beef', 'Parmesan', 'Garlic bread'] },
+  { name: 'Sheet-pan chicken', emoji: '🍗', ingredients: ['Chicken thighs', 'Potatoes', 'Broccoli', 'Lemon'] },
+  { name: 'Breakfast for dinner', emoji: '🥞', ingredients: ['Pancake mix', 'Eggs', 'Bacon', 'Berries', 'Maple syrup'] },
+  { name: 'Stir-fry', emoji: '🥢', ingredients: ['Chicken breast', 'Stir-fry vegetables', 'Rice', 'Teriyaki sauce'] },
+  { name: 'Chili', emoji: '🌶️', ingredients: ['Ground beef', 'Kidney beans', 'Diced tomatoes', 'Onion', 'Chili seasoning', 'Shredded cheese'] },
+  { name: 'Grilled cheese & soup', emoji: '🥪', ingredients: ['Bread', 'Cheese slices', 'Butter', 'Tomato soup'] },
+  { name: 'Homemade pizza', emoji: '🍕', ingredients: ['Pizza dough', 'Pizza sauce', 'Mozzarella', 'Pepperoni'] },
+]
+
+/** The next `n` dates starting at `from` (YYYY-MM-DD). */
+export function nextDays(from: Date, n = 7): string[] {
+  return Array.from({ length: n }, (_, i) => ymd(new Date(from.getFullYear(), from.getMonth(), from.getDate() + i)))
+}
+
+export interface ShoppingLine {
+  name: string
+  meals: string[]
+  onList: boolean
+}
+
+/** Ingredients for the planned dinners on `dates`, merged by name, marked if already on the list. */
+export function shoppingFor(
+  dates: string[],
+  plan: Record<string, PlanDay>,
+  meals: Record<string, Meal>,
+  groceries: Record<string, Grocery>,
+): ShoppingLine[] {
+  const onList = new Set(
+    Object.values(groceries)
+      .filter((g) => !g.deleted && !g.checked && !g.stocked)
+      .map((g) => g.name.trim().toLowerCase()),
+  )
+  const lines = new Map<string, ShoppingLine>()
+  for (const d of dates) {
+    const p = plan[d]
+    const meal = p && !p.deleted && p.mealId ? meals[p.mealId] : undefined
+    if (!meal || meal.deleted) continue
+    for (const raw of meal.ingredients) {
+      const name = raw.trim()
+      if (!name) continue
+      const key = name.toLowerCase()
+      const line = lines.get(key) ?? { name, meals: [], onList: onList.has(key) }
+      if (!line.meals.includes(meal.name)) line.meals.push(meal.name)
+      lines.set(key, line)
+    }
+  }
+  return [...lines.values()]
+}
+
+export const parseIngredients = (text: string) =>
+  text
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 40)
+
+/** What's planned for a date, as a display label. */
+export function dinnerLabel(date: string, plan: Record<string, PlanDay>, meals: Record<string, Meal>): { emoji: string; name: string } | null {
+  const p = plan[date]
+  if (!p || p.deleted) return null
+  const meal = p.mealId ? meals[p.mealId] : undefined
+  if (meal && !meal.deleted) return { emoji: meal.emoji || '🍽️', name: meal.name }
+  if (p.text) return { emoji: '🍽️', name: p.text }
+  return null
+}

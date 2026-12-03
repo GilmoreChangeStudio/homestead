@@ -8,9 +8,14 @@ import {
   pruneTombstones,
   sanitizeIncoming,
   uid,
+  HELPER_SECTIONS,
   type FamilyDoc,
+  type HelperSection,
   type HouseholdData,
+  type Member,
+  type Role,
 } from '../../src/shared/model.ts'
+import { allowedChanges, canManage, roleOf, viewFor } from '../../src/shared/access.ts'
 
 // Household data lives in Netlify Blobs, one JSON document per family.
 // Writes are guarded by ETag (compare-and-swap) and merged per item, so two
@@ -25,7 +30,15 @@ interface Invite {
   familyId: string
   createdBy: string
   expiresAt: number
+  role?: Role
+  sections?: HelperSection[]
 }
+
+const cleanSections = (v: unknown): HelperSection[] =>
+  Array.isArray(v) ? HELPER_SECTIONS.map((s) => s.id).filter((id) => v.includes(id)) : []
+
+/** A household with no grown-up left in it is closed, so helpers aren't left holding it. */
+const orphaned = (doc: FamilyDoc) => !doc.members.some((m) => roleOf(m) === 'household')
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
 const fail = (error: string, status: number) => json({ error }, status)
@@ -57,6 +70,12 @@ function newCode() {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('')
 }
 
+/** Delete a household and unlink anyone still attached to it. */
+async function closeFamily(doc: FamilyDoc) {
+  await Promise.all(doc.members.map((m) => db().delete(`users/${m.userId}`)))
+  await db().delete(`families/${doc.id}`)
+}
+
 export default async (req: Request, context: Context) => {
   if (req.method !== 'POST') return fail('Method not allowed', 405)
   const user = await getUser()
@@ -73,15 +92,25 @@ export default async (req: Request, context: Context) => {
   const link = (await db().get(`users/${user.id}`, { type: 'json' })) as UserLink | null
   const memberName = (user.name || user.email?.split('@')[0] || 'Member').slice(0, 40)
 
+  const me = (doc: FamilyDoc) => doc.members.find((m) => m.userId === user.id)
+  // Everything sent back is trimmed to what this person may see.
+  const reply = (doc: FamilyDoc | null) => {
+    const m = doc && me(doc)
+    return json({ family: doc && m ? viewFor(doc, m) : null })
+  }
+
   switch (action) {
     case 'sync': {
       if (!link) return json({ family: null })
-      const family = await mutateFamily(link.familyId, (doc) => mergeHousehold(doc, changes))
-      if (!family || !family.members.some((m) => m.userId === user.id)) {
+      const family = await mutateFamily(link.familyId, (doc) => {
+        const m = me(doc)
+        return m ? mergeHousehold(doc, allowedChanges(doc, m, changes)) : doc
+      })
+      if (!family || !me(family)) {
         await db().delete(`users/${user.id}`)
         return json({ family: null })
       }
-      return json({ family })
+      return reply(family)
     }
 
     case 'create': {
@@ -92,20 +121,29 @@ export default async (req: Request, context: Context) => {
         id,
         name,
         createdAt: Date.now(),
-        members: [{ userId: user.id, name: memberName, email: user.email, joinedAt: Date.now() }],
+        members: [{ userId: user.id, name: memberName, email: user.email, joinedAt: Date.now(), role: 'household' }],
         ...emptyCollections(),
         settings: defaultSettings(),
       }
       const family = mergeHousehold(base, changes)
       await db().setJSON(`families/${id}`, family, { onlyIfNew: true })
       await db().setJSON(`users/${user.id}`, { familyId: id } satisfies UserLink)
-      return json({ family })
+      return reply(family)
     }
 
     case 'invite': {
       if (!link) return fail('Create a household first', 400)
+      const cur = await readFamily(link.familyId)
+      if (!cur || !canManage(me(cur.doc))) return fail('Only household members can invite people', 403)
+      const role: Role = body.role === 'helper' ? 'helper' : 'household'
       const code = newCode()
-      const invite: Invite = { familyId: link.familyId, createdBy: user.id, expiresAt: Date.now() + 7 * 864e5 }
+      const invite: Invite = {
+        familyId: link.familyId,
+        createdBy: user.id,
+        expiresAt: Date.now() + 7 * 864e5,
+        role,
+        sections: role === 'helper' ? cleanSections(body.sections) : undefined,
+      }
       await db().setJSON(`invites/${code}`, invite, { onlyIfNew: true })
       return json({ code, expiresAt: invite.expiresAt })
     }
@@ -117,25 +155,49 @@ export default async (req: Request, context: Context) => {
       if (!invite || invite.expiresAt < Date.now()) return fail('That invite has expired. Ask for a new link.', 410)
       if (link && link.familyId !== invite.familyId && (await readFamily(link.familyId)))
         return fail('Leave your current household before joining another', 409)
+      const role: Role = invite.role ?? 'household'
       const family = await mutateFamily(invite.familyId, (doc) => {
-        const members = doc.members.some((m) => m.userId === user.id)
-          ? doc.members
-          : [...doc.members, { userId: user.id, name: memberName, email: user.email, joinedAt: Date.now() }]
-        // Keep the household's settings; bring over this person's lists and kids.
+        if (me(doc)) return doc // already a member: keep their current role
+        const member: Member = { userId: user.id, name: memberName, email: user.email, joinedAt: Date.now(), role }
+        if (role === 'helper') member.sections = invite.sections ?? []
+        const next = { ...doc, members: [...doc.members, member] }
+        // Household members bring their lists and kids along. Helpers bring nothing.
+        if (role === 'helper') return next
         const { settings: _ignored, ...lists } = changes
         void _ignored
-        return mergeHousehold({ ...doc, members }, lists)
+        return mergeHousehold(next, lists)
       })
       if (!family) return fail('That household no longer exists', 404)
       await db().setJSON(`users/${user.id}`, { familyId: family.id } satisfies UserLink)
-      return json({ family })
+      return reply(family)
     }
 
     case 'leave': {
       if (!link) return json({ family: null })
-      await mutateFamily(link.familyId, (doc) => ({ ...doc, members: doc.members.filter((m) => m.userId !== user.id) }))
+      const family = await mutateFamily(link.familyId, (doc) => ({ ...doc, members: doc.members.filter((m) => m.userId !== user.id) }))
+      if (family && orphaned(family)) await closeFamily(family)
       await db().delete(`users/${user.id}`)
       return json({ family: null })
+    }
+
+    case 'update-member':
+    case 'remove-member': {
+      if (!link) return fail('Not in a household', 400)
+      const targetId = String(body.userId || '')
+      if (!targetId || targetId === user.id) return fail('You can’t change your own access here', 400)
+      let error = ''
+      const family = await mutateFamily(link.familyId, (doc) => {
+        if (!canManage(me(doc))) return ((error = 'Only household members can do that'), doc)
+        const target = doc.members.find((m) => m.userId === targetId)
+        if (!target) return ((error = 'That person isn’t in the household'), doc)
+        if (action === 'remove-member') return { ...doc, members: doc.members.filter((m) => m.userId !== targetId) }
+        const role: Role = body.role === 'household' ? 'household' : 'helper'
+        const updated: Member = { ...target, role, sections: role === 'helper' ? cleanSections(body.sections) : undefined }
+        return { ...doc, members: doc.members.map((m) => (m.userId === targetId ? updated : m)) }
+      })
+      if (error) return fail(error, 403)
+      if (action === 'remove-member') await db().delete(`users/${targetId}`)
+      return reply(family)
     }
 
     case 'delete-account': {
@@ -146,7 +208,7 @@ export default async (req: Request, context: Context) => {
           ...doc,
           members: doc.members.filter((m) => m.userId !== user.id),
         })).catch(() => null)
-        if (family && family.members.length === 0) await db().delete(`families/${link.familyId}`)
+        if (family && orphaned(family)) await closeFamily(family)
         await db().delete(`users/${user.id}`)
       }
       await admin.deleteUser(user.id)

@@ -525,7 +525,9 @@ textarea.input {
   flex: 1;
   border: 0;
   border-radius: 14px;
-  padding: 12px;
+  padding: 12px 8px;
+  white-space: nowrap;
+  font-size: 15px;
   font-weight: 700;
   background: var(--surface-2);
   color: var(--muted);
@@ -1124,4 +1126,156 @@ textarea.input {
 .times label {
   display: grid;
   gap: 6px;
+}
+
+/* ---- Privacy & helpers ---- */
+.lock {
+  width: 13px;
+  height: 13px;
+  vertical-align: -1px;
+  margin: 0 4px;
+  color: var(--muted);
+}
+.shared-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--sage);
+  margin-right: 6px;
+}
+.member .txt {
+  flex: 1;
+  min-width: 0;
+}
+.member .sub {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.role-pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.role-pick button {
+  text-align: left;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 16px;
+  padding: 12px;
+  display: grid;
+  gap: 4px;
+}
+.role-pick button span {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.role-pick button[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.section-pick .row {
+  align-items: flex-start;
+}
+
+/* ---- Dinners ---- */
+.week {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.day-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: 14px;
+  padding: 11px 14px;
+  background: var(--surface-2);
+  color: var(--ink);
+  text-align: left;
+}
+.day-row:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.day-row .when {
+  width: 92px;
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.day-row .what {
+  font-weight: 650;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.day-row .empty-what {
+  color: var(--muted);
+  font-weight: 550;
+}
+.day-row.set {
+  background: color-mix(in srgb, var(--marigold) 16%, var(--surface));
+}
+.meal-emoji {
+  font-size: 22px;
+  width: 32px;
+  text-align: center;
+}
+.chip.pick {
+  border: 1.5px solid var(--line);
+  color: var(--ink);
+  cursor: pointer;
+  padding: 8px 12px;
+}
+.chip.pick.on {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+.emoji-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 14px;
+}
+.emoji-pick button {
+  border: 0;
+  background: transparent;
+  font-size: 22px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.emoji-pick button[aria-pressed='true'] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.dinner-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 600;
+  text-align: left;
+}
+.dinner-now:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.dinner-now .big-emoji {
+  font-size: 38px;
 }
