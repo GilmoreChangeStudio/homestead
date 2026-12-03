@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react'
-import { AISLES, guessAisle } from '../lib/aisles'
+import { AISLES } from '../lib/aisles'
+import { completion, REPEAT_LABELS } from '../lib/day'
 import { live, store, uid, useStore } from '../lib/store'
-import type { Grocery, Todo } from '../shared/model'
-import { Check, dueLabel, Sheet, todayStr, tomorrowStr } from './ui'
+import type { Grocery, Repeat, Todo } from '../shared/model'
+import { addGrocery } from '../lib/groceries'
+import { Check, dueLabel, Sheet, Switch, todayStr, tomorrowStr } from './ui'
 
 export function Lists({ initial }: { initial?: string }) {
   const [tab, setTab] = useState<'todos' | 'groceries'>(initial === 'groceries' ? 'groceries' : 'todos')
   const todos = useStore((s) => s.todos)
   const groceries = useStore((s) => s.groceries)
   const openTodos = useMemo(() => live(todos).filter((t) => !t.done).length, [todos])
-  const openGroceries = useMemo(() => live(groceries).filter((g) => !g.checked).length, [groceries])
+  const openGroceries = useMemo(() => live(groceries).filter((g) => !g.checked && !g.stocked).length, [groceries])
   return (
     <div className="page">
       <h1 className="page-title">Lists</h1>
@@ -110,11 +112,15 @@ function TodoRow({ t, onEdit }: { t: Todo; onEdit: () => void }) {
       <Check
         on={t.done}
         label={`${t.done ? 'Not done' : 'Done'}: ${t.title}`}
-        onToggle={() => store.update('todos', t.id, { done: !t.done, doneAt: t.done ? undefined : Date.now() })}
+        onToggle={() => store.update('todos', t.id, completion(t, todayStr()))}
       />
       <span className="txt" onClick={onEdit} style={{ cursor: 'pointer' }}>
         {t.title}
-        {due && !t.done && <span className={`sub${due.late ? ' late' : ''}`}>{due.text}</span>}
+        {(due || t.repeat) && !t.done && (
+          <span className={`sub${due?.late ? ' late' : ''}`}>
+            {[due?.text, t.repeat && `↻ ${REPEAT_LABELS[t.repeat]}`].filter(Boolean).join(' · ')}
+          </span>
+        )}
       </span>
       <button className="x" aria-label={`Delete ${t.title}`} onClick={() => store.remove('todos', t.id)}>
         ×
@@ -126,8 +132,11 @@ function TodoRow({ t, onEdit }: { t: Todo; onEdit: () => void }) {
 function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
   const [title, setTitle] = useState(todo.title)
   const [due, setDue] = useState(todo.due ?? '')
+  const [repeat, setRepeat] = useState<Repeat | undefined>(todo.repeat)
   const save = () => {
-    if (title.trim()) store.update('todos', todo.id, { title: title.trim(), due: due || undefined })
+    // A repeating to-do needs a date to repeat from.
+    const d = due || (repeat ? todayStr() : '')
+    if (title.trim()) store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat })
     onClose()
   }
   return (
@@ -139,6 +148,19 @@ function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
       <div className="field">
         <label htmlFor="ed">Due</label>
         <input id="ed" className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+      </div>
+      <div className="label" style={{ marginBottom: 6 }}>
+        Repeat
+      </div>
+      <div className="pills" role="group" aria-label="Repeat" style={{ marginBottom: 16 }}>
+        <button aria-pressed={!repeat} onClick={() => setRepeat(undefined)}>
+          Never
+        </button>
+        {(Object.keys(REPEAT_LABELS) as Repeat[]).map((r) => (
+          <button key={r} aria-pressed={repeat === r} onClick={() => setRepeat(r)}>
+            {REPEAT_LABELS[r]}
+          </button>
+        ))}
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <button className="btn ghost" onClick={() => (store.remove('todos', todo.id), onClose())}>
@@ -157,14 +179,17 @@ function GroceryList() {
   const [text, setText] = useState('')
   const [moving, setMoving] = useState<Grocery | null>(null)
 
-  const { byAisle, checked } = useMemo(() => {
-    const all = live(map)
+  const { byAisle, checked, usuals } = useMemo(() => {
+    const all = live(map).filter((g) => !g.stocked)
+    const usuals = live(map)
+      .filter((g) => g.staple && (g.stocked || g.checked))
+      .sort((a, b) => a.name.localeCompare(b.name))
     const byAisle = new Map<string, Grocery[]>()
     for (const a of AISLES) byAisle.set(a, [])
     for (const g of all.filter((g) => !g.checked).sort((a, b) => a.name.localeCompare(b.name))) {
       ;(byAisle.get(g.aisle) ?? byAisle.get('Other')!).push(g)
     }
-    return { byAisle, checked: all.filter((g) => g.checked).sort((a, b) => b.updatedAt - a.updatedAt) }
+    return { byAisle, checked: all.filter((g) => g.checked).sort((a, b) => b.updatedAt - a.updatedAt), usuals }
   }, [map])
 
   const add = () => {
@@ -173,12 +198,7 @@ function GroceryList() {
       .split(/[,\n]/)
       .map((s) => s.trim())
       .filter(Boolean)
-    const existing = live(map)
-    for (const name of names) {
-      const dupe = existing.find((g) => g.name.toLowerCase() === name.toLowerCase())
-      if (dupe) store.update('groceries', dupe.id, { checked: false })
-      else store.upsert('groceries', { id: uid(), updatedAt: 0, name, aisle: guessAisle(name), checked: false })
-    }
+    for (const name of names) addGrocery(name)
     setText('')
   }
 
@@ -198,6 +218,18 @@ function GroceryList() {
           Add
         </button>
       </form>
+      {usuals.length > 0 && (
+        <div className="usuals">
+          <div className="eyebrow">Your usuals · tap to add</div>
+          <div className="chips">
+            {usuals.map((g) => (
+              <button key={g.id} className="chip" onClick={() => store.update('groceries', g.id, { stocked: false, checked: false })}>
+                + {g.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {empty && <div className="empty">The list is empty. Add a few things, separated by commas.</div>}
       {[...byAisle.entries()]
         .filter(([, items]) => items.length)
@@ -210,6 +242,7 @@ function GroceryList() {
                   <Check on={false} label={`Got ${g.name}`} onToggle={() => store.update('groceries', g.id, { checked: true })} />
                   <span className="txt" onClick={() => setMoving(g)} style={{ cursor: 'pointer' }}>
                     {g.name}
+                    {g.staple && <span className="star" aria-label="usual"> ★</span>}
                   </span>
                   <button className="x" aria-label={`Delete ${g.name}`} onClick={() => store.remove('groceries', g.id)}>
                     ×
@@ -223,7 +256,12 @@ function GroceryList() {
         <>
           <div className="card-head" style={{ marginTop: 18, marginBottom: 0 }}>
             <span className="eyebrow">In the cart</span>
-            <button className="link" onClick={() => checked.forEach((g) => store.remove('groceries', g.id))}>
+            <button
+              className="link"
+              onClick={() =>
+                checked.forEach((g) => (g.staple ? store.update('groceries', g.id, { stocked: true, checked: false }) : store.remove('groceries', g.id)))
+              }
+            >
               Clear
             </button>
           </div>
@@ -239,7 +277,23 @@ function GroceryList() {
       )}
       {moving && (
         <Sheet title={moving.name} onClose={() => setMoving(null)}>
-          <div className="label" style={{ marginBottom: 8 }}>
+          <div className="toggle" style={{ paddingTop: 0 }}>
+            <div>
+              <b>One of our usuals</b>
+              <div className="muted" style={{ fontSize: 14 }}>
+                After you buy it, it waits under “Your usuals” for one-tap re-adding.
+              </div>
+            </div>
+            <Switch
+              on={!!moving.staple}
+              label="One of our usuals"
+              onChange={(v) => {
+                store.update('groceries', moving.id, { staple: v })
+                setMoving({ ...moving, staple: v })
+              }}
+            />
+          </div>
+          <div className="label" style={{ margin: '8px 0' }}>
             Move to aisle
           </div>
           <div className="pills">

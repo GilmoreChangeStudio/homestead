@@ -69,3 +69,32 @@ describe('merge', () => {
     expect('evil' in s).toBe(false)
   })
 })
+
+import { completion, nextDue, phaseAt } from '../src/lib/day'
+describe('day rhythm', () => {
+  const sched = { enabled: true, days: [1, 2, 3, 4, 5], dropoff: '08:00', pickup: '15:00' }
+  const at = (d: string, hm: string) => new Date(`${d}T${hm}:00`)
+  it('follows drop-off and pickup on school days', () => {
+    expect(phaseAt(at('2026-12-03', '07:00'), sched)).toBe('morning')
+    expect(phaseAt(at('2026-12-03', '11:00'), sched)).toBe('midday')
+    expect(phaseAt(at('2026-12-03', '14:30'), sched)).toBe('pickup')
+    expect(phaseAt(at('2026-12-03', '19:00'), sched)).toBe('evening')
+  })
+  it('has no pickup on weekends or days off', () => {
+    expect(phaseAt(at('2026-12-05', '14:30'), sched)).toBe('midday')
+    expect(phaseAt(at('2026-12-03', '14:30'), { ...sched, offDates: ['2026-12-03'] })).toBe('midday')
+  })
+})
+describe('recurring', () => {
+  it('rolls forward', () => {
+    expect(nextDue('2026-12-03', 'weekly', '2026-12-03')).toBe('2026-12-10')
+    expect(nextDue('2026-12-04', 'weekdays', '2026-12-04')).toBe('2026-12-07')
+    expect(nextDue('2026-01-31', 'monthly', '2026-01-31')).toBe('2026-02-28')
+    expect(nextDue('2026-11-01', 'weekly', '2026-12-03')).toBe('2026-12-06')
+  })
+  it('checking a repeating to-do moves it instead of finishing it', () => {
+    const c = completion({ id: 'a', updatedAt: 1, title: 'Trash', done: false, due: '2026-12-01', repeat: 'weekly' }, '2026-12-03')
+    expect(c.done).toBeUndefined()
+    expect(c.due).toBe('2026-12-10')
+  })
+})

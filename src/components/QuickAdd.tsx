@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { guessAisle } from '../lib/aisles'
 import { store, uid } from '../lib/store'
+import { addGrocery } from '../lib/groceries'
 import { Sheet, todayStr } from './ui'
 
-type Kind = 'todo' | 'grocery' | 'note'
+export type Kind = 'todo' | 'grocery' | 'note'
 
-export function QuickAdd({ onClose }: { onClose: () => void }) {
-  const [kind, setKind] = useState<Kind>('todo')
+export function QuickAdd({ onClose, initial = 'todo' }: { onClose: () => void; initial?: Kind }) {
+  const [kind, setKind] = useState<Kind>(initial)
   const [text, setText] = useState('')
   const [saved, setSaved] = useState<string | null>(null)
 
@@ -16,7 +16,7 @@ export function QuickAdd({ onClose }: { onClose: () => void }) {
     if (kind === 'todo') store.upsert('todos', { id: uid(), updatedAt: 0, title: t, done: false, due: todayStr() })
     if (kind === 'grocery')
       for (const name of t.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))
-        store.upsert('groceries', { id: uid(), updatedAt: 0, name, aisle: guessAisle(name), checked: false })
+        addGrocery(name)
     if (kind === 'note') store.upsert('notes', { id: uid(), updatedAt: 0, text: t, createdAt: Date.now() })
     setText('')
     setSaved(kind === 'todo' ? 'Added to today' : kind === 'grocery' ? 'On the grocery list' : 'Note saved')

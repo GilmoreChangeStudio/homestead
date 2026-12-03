@@ -3,7 +3,7 @@ import { Household, NewPasswordSheet, PENDING_JOIN } from './components/Househol
 import { Lists } from './components/Lists'
 import { Notes } from './components/Notes'
 import { Onboarding } from './components/Onboarding'
-import { QuickAdd } from './components/QuickAdd'
+import { QuickAdd, type Kind } from './components/QuickAdd'
 import { Today, type Go } from './components/Today'
 import { Icon } from './components/ui'
 import { store, useStore } from './lib/store'
@@ -17,7 +17,15 @@ export default function App() {
   const { user } = useAuth()
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<string | undefined>()
-  const [adding, setAdding] = useState(false)
+  // Home-screen shortcuts open the app at /?add=grocery (or todo, note).
+  const [adding, setAdding] = useState<Kind | null>(() => {
+    const k = new URLSearchParams(location.search).get('add')
+    if (k === 'grocery' || k === 'todo' || k === 'note') {
+      history.replaceState(null, '', location.pathname)
+      return k
+    }
+    return null
+  })
   const [recovery, setRecovery] = useState(() => sessionStorage.getItem('hs:recovery') === '1')
 
   const go: Go = useCallback((t, s) => {
@@ -58,14 +66,14 @@ export default function App() {
       <nav className="tabbar" aria-label="Main">
         <TabButton id="today" tab={tab} go={go} label="Today" icon={<Icon.sun />} />
         <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />
-        <button className="fab" aria-label="Quick add" onClick={() => setAdding(true)}>
+        <button className="fab" aria-label="Quick add" onClick={() => setAdding('todo')}>
           +
         </button>
         <TabButton id="notes" tab={tab} go={go} label="Notes" icon={<Icon.note />} />
         <TabButton id="home" tab={tab} go={go} label="Household" icon={<Icon.home />} />
       </nav>
 
-      {adding && <QuickAdd onClose={() => setAdding(false)} />}
+      {adding && <QuickAdd initial={adding} onClose={() => setAdding(null)} />}
       {recovery && user && (
         <NewPasswordSheet
           onClose={() => {

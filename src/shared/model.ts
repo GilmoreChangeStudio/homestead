@@ -8,17 +8,22 @@ export interface Base {
   deleted?: boolean
 }
 
+export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'biweekly' | 'monthly'
+
 export interface Todo extends Base {
   title: string
   done: boolean
   due?: string // YYYY-MM-DD
   doneAt?: number
+  repeat?: Repeat // recurring: checking it off moves `due` to the next date
 }
 
 export interface Grocery extends Base {
   name: string
   aisle: string
   checked: boolean
+  staple?: boolean // one of the household's "usuals"
+  stocked?: boolean // a staple that's off the list until it runs low again
 }
 
 export interface Note extends Base {
@@ -43,10 +48,21 @@ export interface Place {
   timezone?: string
 }
 
+export interface Schedule {
+  enabled: boolean
+  days: number[] // 0 = Sunday
+  dropoff: string // "HH:MM"
+  pickup: string // "HH:MM"
+  offDates?: string[] // one-off days with no school (YYYY-MM-DD)
+}
+
+export const defaultSchedule = (): Schedule => ({ enabled: true, days: [1, 2, 3, 4, 5], dropoff: '08:00', pickup: '15:00' })
+
 export interface Settings extends Base {
   place?: Place
   units: 'F' | 'C'
   householdName?: string
+  schedule?: Schedule
 }
 
 export interface Collections {

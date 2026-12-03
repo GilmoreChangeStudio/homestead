@@ -43,6 +43,9 @@
 * {
   box-sizing: border-box;
 }
+html {
+  scroll-padding-bottom: 120px;
+}
 html,
 body {
   margin: 0;
@@ -1015,4 +1018,110 @@ textarea.input {
 }
 .onboard .foot {
   margin-top: 18px;
+}
+
+/* ---------- All-day rhythm ---------- */
+.phases {
+  display: flex;
+  gap: 6px;
+  background: var(--surface);
+  border-radius: 18px;
+  padding: 5px;
+  box-shadow: var(--shadow);
+}
+.phases button {
+  flex: 1;
+  border: 0;
+  background: none;
+  border-radius: 14px;
+  padding: 9px 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  position: relative;
+  white-space: nowrap;
+}
+.phases button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.now-dot {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.hero .tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  font-weight: 700;
+}
+.hero.night .tag {
+  background: rgba(255, 255, 255, 0.15);
+}
+.usuals {
+  margin: 4px 0 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.usuals .chips {
+  margin-top: 8px;
+}
+.usuals button.chip {
+  border: 0;
+  cursor: pointer;
+}
+.star {
+  color: var(--marigold);
+}
+.repeat {
+  color: var(--muted);
+  font-weight: 700;
+}
+.row .dot {
+  width: 26px;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 700;
+}
+.leftover {
+  padding: 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--marigold) 12%, var(--surface));
+}
+.days {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.days button {
+  flex: 1;
+  aspect-ratio: 1;
+  max-width: 44px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  font-weight: 700;
+}
+.days button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.times label {
+  display: grid;
+  gap: 6px;
 }

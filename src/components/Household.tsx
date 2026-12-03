@@ -17,6 +17,9 @@ import {
 import type { Kid } from '../shared/model'
 import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
 import { PrivacySheet } from './Privacy'
+import { scheduleOf } from '../lib/day'
+import type { Schedule } from '../shared/model'
+import { Switch } from './ui'
 import { Sheet } from './ui'
 
 export const PENDING_JOIN = 'hs:join'
@@ -63,6 +66,8 @@ export function Household({ focus }: { focus?: string }) {
           ))}
         </ul>
       </section>
+
+      <SchoolDays schedule={settings.schedule} />
 
       <section className="card">
         <div className="card-head">
@@ -131,6 +136,55 @@ export function Household({ focus }: { focus?: string }) {
         </Sheet>
       )}
     </div>
+  )
+}
+
+const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+function SchoolDays({ schedule }: { schedule?: Schedule }) {
+  const s = scheduleOf(schedule)
+  const save = (patch: Partial<Schedule>) => store.updateSettings({ schedule: { ...s, ...patch } })
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>School days</h2>
+        <Switch on={s.enabled} onChange={(enabled) => save({ enabled })} label="Use a school schedule" />
+      </div>
+      {!s.enabled ? (
+        <p className="empty" style={{ margin: 0 }}>
+          Off. Today follows a simple morning, midday and evening rhythm.
+        </p>
+      ) : (
+        <>
+          <p className="muted" style={{ margin: '0 0 12px', fontSize: 14 }}>
+            Today switches to a pickup view in the afternoon, and weather alerts land at your real times. We never ask which school.
+          </p>
+          <div className="days" role="group" aria-label="School days">
+            {DAY_LETTERS.map((d, i) => (
+              <button
+                key={i}
+                aria-label={DAY_NAMES[i]}
+                aria-pressed={s.days.includes(i)}
+                onClick={() => save({ days: s.days.includes(i) ? s.days.filter((x) => x !== i) : [...s.days, i].sort() })}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+          <div className="times">
+            <label>
+              <span className="label">Drop-off</span>
+              <input className="input" type="time" value={s.dropoff} onChange={(e) => e.target.value && save({ dropoff: e.target.value })} />
+            </label>
+            <label>
+              <span className="label">Pickup</span>
+              <input className="input" type="time" value={s.pickup} onChange={(e) => e.target.value && save({ pickup: e.target.value })} />
+            </label>
+          </div>
+        </>
+      )}
+    </section>
   )
 }
 
