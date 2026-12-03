@@ -25,6 +25,12 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
           then stored on our servers so everyone sees the same thing. Only people you invite can see them.
         </p>
 
+        <h4>Notifications</h4>
+        <p>
+          Only if you turn them on. They’re a short summary of what someone else changed, and they can show item names on your lock
+          screen. You choose which kinds you get, per phone.
+        </p>
+
         <h4>What we never do</h4>
         <p>No ads, no tracking scripts, and we never sell or rent your information.</p>
 
@@ -32,6 +38,11 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
         <p>
           You can leave a household or delete your account at any time from the Household tab. Deleting removes your account right
           away.
+        </p>
+        <p>
+          <a className="link" href="/privacy.html" target="_blank" rel="noopener">
+            Read the full privacy policy
+          </a>
         </p>
       </div>
       <button className="btn block" onClick={onClose}>
