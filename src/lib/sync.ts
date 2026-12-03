@@ -146,6 +146,18 @@ export async function createInvite(role: Role = 'household', sections: HelperSec
   return api('/api/family/invite', { role, sections })
 }
 
+/** Change your own display name (login and household) and, for household members, the household's name. */
+export async function renameHousehold(memberName: string, householdName?: string) {
+  if (memberName && memberName !== auth.user?.name) {
+    const user = await identity.updateUser({ data: { full_name: memberName } })
+    setAuth({ user })
+  }
+  if (store.get().family) {
+    const { family } = await api<FamilyResponse>('/api/family/rename', { memberName, householdName })
+    if (family) store.set({ family: familyMeta(family) })
+  }
+}
+
 export async function updateMember(userId: string, role: Role, sections: HelperSection[]) {
   const { family } = await api<FamilyResponse>('/api/family/update-member', { userId, role, sections })
   if (family) store.set({ family: familyMeta(family) })

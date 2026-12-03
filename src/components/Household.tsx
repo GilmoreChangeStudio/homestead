@@ -13,6 +13,7 @@ import {
   signUp,
   syncNow,
   removeMember,
+  renameHousehold,
   updateMember,
   useAuth,
 } from '../lib/sync'
@@ -299,6 +300,7 @@ function Members() {
   const [err, setErr] = useState<string | null>(null)
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [renaming, setRenaming] = useState(false)
 
   const sorted = [...family.members].sort((a, b) => Number(roleOf(a) === 'helper') - Number(roleOf(b) === 'helper') || a.joinedAt - b.joinedAt)
 
@@ -306,9 +308,14 @@ function Members() {
     <section className="card">
       <div className="card-head">
         <h2>{family.name}</h2>
-        <button className="link" onClick={() => void syncNow()}>
-          Refresh
-        </button>
+        <div style={{ display: 'flex', gap: 14 }}>
+          <button className="link" onClick={() => setRenaming(true)}>
+            Edit
+          </button>
+          <button className="link" onClick={() => void syncNow()}>
+            Refresh
+          </button>
+        </div>
       </div>
       {sorted.map((m) => {
         const helper = roleOf(m) === 'helper'
@@ -356,6 +363,7 @@ function Members() {
         Delete my account
       </button>
       {inviting && <InviteSheet onClose={() => setInviting(false)} />}
+      {renaming && <RenameSheet onClose={() => setRenaming(false)} />}
       {managing && <MemberSheet member={managing} onClose={() => setManaging(null)} />}
       {confirmDelete && <DeleteAccountSheet onClose={() => setConfirmDelete(false)} />}
       {confirmLeave && (
@@ -377,6 +385,49 @@ function Members() {
         </Sheet>
       )}
     </section>
+  )
+}
+
+function RenameSheet({ onClose }: { onClose: () => void }) {
+  const family = useStore((s) => s.family)!
+  const { user } = useAuth()
+  const access = useAccess()
+  const mine = family.members.find((m) => m.userId === user?.id)
+  const [name, setName] = useState(mine?.name ?? user?.name ?? '')
+  const [house, setHouse] = useState(family.name)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const save = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      await renameHousehold(name.trim(), access.manage ? house.trim() : undefined)
+      onClose()
+    } catch (e) {
+      setErr((e as Error).message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet title="Edit household" onClose={onClose}>
+      <div className="field">
+        <label htmlFor="rn-me">Your name</label>
+        <input id="rn-me" className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="What should we call you?" />
+        <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+          Shown in your greeting and to people in your household. A first name or nickname is plenty.
+        </div>
+      </div>
+      {access.manage && (
+        <div className="field">
+          <label htmlFor="rn-house">Household name</label>
+          <input id="rn-house" className="input" value={house} maxLength={60} onChange={(e) => setHouse(e.target.value)} placeholder="The Rivera household" />
+        </div>
+      )}
+      {err && <p className="error">{err}</p>}
+      <button className="btn block" disabled={busy || !name.trim() || (access.manage && !house.trim())} onClick={save}>
+        Save
+      </button>
+    </Sheet>
   )
 }
 

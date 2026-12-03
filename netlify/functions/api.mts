@@ -180,6 +180,23 @@ export default async (req: Request, context: Context) => {
       return json({ family: null })
     }
 
+    case 'rename': {
+      // Anyone can change their own name; only household members can rename the household.
+      if (!link) return fail('Not in a household', 400)
+      const myName = typeof body.memberName === 'string' ? body.memberName.trim().slice(0, 40) : ''
+      const houseName = typeof body.householdName === 'string' ? body.householdName.trim().slice(0, 60) : ''
+      const family = await mutateFamily(link.familyId, (doc) => {
+        const m = me(doc)
+        if (!m) return doc
+        return {
+          ...doc,
+          name: houseName && canManage(m) ? houseName : doc.name,
+          members: myName ? doc.members.map((x) => (x.userId === user.id ? { ...x, name: myName } : x)) : doc.members,
+        }
+      })
+      return reply(family)
+    }
+
     case 'update-member':
     case 'remove-member': {
       if (!link) return fail('Not in a household', 400)
