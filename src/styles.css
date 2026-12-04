@@ -45,11 +45,16 @@
 }
 html {
   scroll-padding-bottom: 120px;
+  overflow-x: hidden;
+}
+/* clip, not hidden: "hidden" would make body its own scroll box, and with
+   overscroll-behavior below, mouse and trackpad scrolling stopped working on desktop. */
+body {
+  overflow-x: clip;
 }
 html,
 body {
   margin: 0;
-  overflow-x: hidden;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--sans);
@@ -1382,8 +1387,7 @@ textarea.input {
 }
 
 /* ---- Pull to refresh ---- */
-html,
-body {
+html {
   overscroll-behavior-y: contain;
 }
 .ptr {
