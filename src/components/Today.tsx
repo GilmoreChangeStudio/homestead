@@ -14,6 +14,7 @@ import { CookTag, PlanSheet, planDinner } from './Dinners'
 import { siteName } from '../lib/meals'
 import { ComingUpCard } from './ComingUp'
 import { ChangesCard } from './Notify'
+import { Glance } from './Glance'
 import { AuthSheet } from './Household'
 import { eventLine, kindEmoji } from '../lib/events'
 import type { HomeEvent } from '../shared/model'
@@ -130,6 +131,7 @@ export function Today({ go }: { go: Go }) {
           ))}
         </nav>
 
+        <Glance go={go} forecast={forecast} units={units} />
         <ChangesCard />
 
         {phase === 'morning' && (
