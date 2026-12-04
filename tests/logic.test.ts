@@ -200,7 +200,14 @@ describe('coming up', async () => {
   it('labels by how soon', () => {
     expect(whenLabel(events.today, '2026-12-03').text).toBe('Today · 9:30 AM')
     expect(whenLabel(events.ongoing, '2026-12-03').text).toBe('Day 2 of 4')
-    expect(whenLabel(events.trip, '2026-12-03').text).toBe('In 43 days')
+    // Far-off items show their real date, not a countdown.
+    expect(whenLabel(events.trip, '2026-12-03').text).toBe('Fri, Jan 15')
+  })
+  it('rows say the weekday and how far off, and calendar days include multi-day items', async () => {
+    const { whenDetail, onDay } = await import('../src/lib/events')
+    expect(whenDetail(events.trip, '2026-12-03').text).toMatch(/^Friday · in 43 days · until /)
+    expect(onDay([events.ongoing], '2026-12-03').length).toBe(1)
+    expect(onDay([events.today], '2026-12-04').length).toBe(0)
   })
   it('helpers see only shared items, and only with the section on', () => {
     const d = { ...doc(), events: { a: ev('a', '2026-12-04'), b: ev('b', '2026-12-04', { forHelpers: true }) } }
