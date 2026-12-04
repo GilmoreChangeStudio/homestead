@@ -10,6 +10,8 @@ import { store, useStore } from './lib/store'
 import { useAuth } from './lib/sync'
 import { useAccess } from './lib/access'
 import { usePullToRefresh } from './lib/refresh'
+import { initKeys, useKeys } from './lib/keys'
+import { KeysGate, PairApproveSheet, ShareKeysSheet } from './components/Keys'
 
 type Tab = 'today' | 'lists' | 'notes' | 'home'
 
@@ -17,6 +19,7 @@ export default function App() {
   const onboarded = useStore((s) => s.onboarded)
   const family = useStore((s) => s.family)
   const { user } = useAuth()
+  const keys = useKeys()
   const access = useAccess()
   const pull = usePullToRefresh()
   const [tab, setTab] = useState<Tab>('today')
@@ -52,6 +55,12 @@ export default function App() {
   useEffect(() => {
     if (onboarded && sessionStorage.getItem(PENDING_JOIN) && !family) go('home')
   }, [onboarded, family, go])
+
+  // A signed-in phone sorts out its keys before anything else.
+  useEffect(() => {
+    if (user && keys.status === 'off') void initKeys(user.id)
+  }, [user, keys.status])
+  if (user && keys.status !== 'ready') return <KeysGate />
 
   if (!onboarded)
     return (
@@ -90,6 +99,8 @@ export default function App() {
         <TabButton id="home" tab={tab} go={go} label="Household" icon={<Icon.home />} />
       </nav>
 
+      <PairApproveSheet />
+      <ShareKeysSheet />
       {adding && <QuickAdd initial={adding} onClose={() => setAdding(null)} />}
       {recovery && user && (
         <NewPasswordSheet

@@ -16,6 +16,7 @@ import {
   renameHousehold,
   updateMember,
   useAuth,
+  useMyName,
 } from '../lib/sync'
 import { useAccess } from '../lib/access'
 import { roleOf } from '../shared/access'
@@ -28,6 +29,7 @@ import { scheduleOf } from '../lib/day'
 import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
 import { Sheet } from './ui'
+import { LockCard, LostPhoneSheet, memberKeyNote } from './Keys'
 
 export const PENDING_JOIN = 'hs:join'
 
@@ -239,8 +241,8 @@ function Sharing() {
 }
 
 function SetupHousehold() {
-  const { user } = useAuth()
-  const [name, setName] = useState(user?.name ? `The ${user.name.split(' ').slice(-1)[0]} household` : '')
+  const me = useMyName()
+  const [name, setName] = useState(me ? `The ${me.split(' ').slice(-1)[0]} household` : '')
   const [code, setCode] = useState(sessionStorage.getItem(PENDING_JOIN) ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -303,13 +305,16 @@ function Members() {
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [lostPhone, setLostPhone] = useState(false)
 
   const sorted = [...family.members].sort((a, b) => Number(roleOf(a) === 'helper') - Number(roleOf(b) === 'helper') || a.joinedAt - b.joinedAt)
 
   return (
+    <>
+    <LockCard canManage={access.manage} />
     <section className="card">
       <div className="card-head">
-        <h2>{family.name}</h2>
+        <h2>{family.name || 'Your household'}</h2>
         <div style={{ display: 'flex', gap: 14 }}>
           <button className="link" onClick={() => setRenaming(true)}>
             Edit
@@ -337,6 +342,7 @@ function Members() {
               <b>{m.name}</b>
               {mine && <span className="muted"> (you)</span>}
               <span className="sub">{helper ? `Helper · ${sectionSummary(m.sections)}` : 'Household'}</span>
+              {memberKeyNote(m, family) && <span className="sub key-note">{memberKeyNote(m, family)}</span>}
             </span>
             {canEdit && <span className="muted">›</span>}
           </div>
@@ -361,9 +367,17 @@ function Members() {
           Leave household
         </button>
       </div>
-      <button className="textlink" style={{ color: 'var(--muted)', paddingLeft: 0, fontSize: 14 }} onClick={() => setConfirmDelete(true)}>
-        Delete my account
-      </button>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <button className="textlink" style={{ color: 'var(--muted)', paddingLeft: 0, fontSize: 14 }} onClick={() => setConfirmDelete(true)}>
+          Delete my account
+        </button>
+        {family.encrypted && (
+          <button className="textlink" style={{ color: 'var(--muted)', fontSize: 14 }} onClick={() => setLostPhone(true)}>
+            Lost a phone?
+          </button>
+        )}
+      </div>
+      {lostPhone && <LostPhoneSheet onClose={() => setLostPhone(false)} />}
       {inviting && <InviteSheet onClose={() => setInviting(false)} />}
       {renaming && <RenameSheet onClose={() => setRenaming(false)} />}
       {managing && <MemberSheet member={managing} onClose={() => setManaging(null)} />}
@@ -387,6 +401,7 @@ function Members() {
         </Sheet>
       )}
     </section>
+    </>
   )
 }
 
@@ -395,7 +410,7 @@ function RenameSheet({ onClose }: { onClose: () => void }) {
   const { user } = useAuth()
   const access = useAccess()
   const mine = family.members.find((m) => m.userId === user?.id)
-  const [name, setName] = useState(mine?.name ?? user?.name ?? '')
+  const [name, setName] = useState(mine?.name || user?.name || '')
   const [house, setHouse] = useState(family.name)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -476,10 +491,11 @@ function RolePicker({ role, onChange }: { role: Role; onChange: (r: Role) => voi
 function InviteSheet({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>('household')
   const [sections, setSections] = useState<HelperSection[]>(['outfits', 'groceries'])
-  const [invite, setInvite] = useState<{ code: string; expiresAt: number } | null>(null)
+  const [invite, setInvite] = useState<{ code: string; expiresAt: number; key?: string } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
-  const link = invite ? `${location.origin}/?join=${invite.code}` : ''
+  // For a locked household the part after # carries the keys. Browsers never send it to the server.
+  const link = invite ? `${location.origin}/?join=${invite.code}${invite.key ? `#k=${invite.key}` : ''}` : ''
 
   const make = async () => {
     setErr(null)
@@ -529,13 +545,14 @@ function InviteSheet({ onClose }: { onClose: () => void }) {
         </>
       ) : (
         <>
-          <div className="label">Send them this link, or the code</div>
+          <div className="label">{invite.key ? 'Send them this link' : 'Send them this link, or the code'}</div>
           <div className="code">{invite.code}</div>
           <button className="btn block" onClick={share}>
             {copied ? 'Link copied' : 'Share invite link'}
           </button>
           <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
             Works for 7 days. Anyone with the link can join with this access, so send it only to the person you mean.
+            {invite.key && ' The link also carries the keys, so they get in right away. With only the code, you’ll need to tap to let them in.'}
           </div>
         </>
       )}

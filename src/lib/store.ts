@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { KeyView } from '../shared/envelope'
 import {
   COLLECTIONS,
   defaultSettings,
@@ -16,9 +17,21 @@ import {
 // Local-first store: everything is saved on the device immediately, and synced
 // to the household when someone is signed in. Works offline and without an account.
 
+export interface FamilyMeta {
+  id: string
+  name: string
+  members: Member[]
+  encrypted?: boolean
+  keys?: KeyView
+  /** Items this phone can't open yet, because nobody has shared the keys with it. */
+  locked?: number
+}
+
 export interface AppState extends HouseholdData {
   dirty: Record<string, true> // "collection:id" or "settings" waiting to sync
-  family?: { id: string; name: string; members: Member[] }
+  /** Each waiting item as it was before this phone changed it (null if new), for notifications. */
+  prev?: Record<string, Base | null>
+  family?: FamilyMeta
   onboarded: boolean
   lastSyncAt?: number
 }
@@ -78,10 +91,13 @@ export const store = {
   },
   upsert<C extends CollectionName>(c: C, item: Collections[C][string]) {
     const rec = { ...item, updatedAt: Math.max(Date.now(), (item as Base).updatedAt + 1) }
+    const key = `${c}:${rec.id}`
+    const prev = state.prev ?? {}
     state = {
       ...state,
       [c]: { ...state[c], [rec.id]: rec },
-      dirty: { ...state.dirty, [`${c}:${rec.id}`]: true },
+      dirty: { ...state.dirty, [key]: true },
+      prev: key in prev ? prev : { ...prev, [key]: (state[c][rec.id] as Base | undefined) ?? null },
     }
     emit(true)
   },
@@ -100,6 +116,15 @@ export const store = {
       dirty: { ...state.dirty, settings: true },
     }
     emit(true)
+  },
+  /** The waiting items as they were before this phone changed them. */
+  before(): HouseholdData {
+    const out = { ...emptyCollections(), settings: state.settings } as HouseholdData
+    for (const [key, item] of Object.entries(state.prev ?? {})) {
+      const [c, id] = key.split(':') as [CollectionName, string]
+      if (item && out[c]) (out[c] as Record<string, Base>)[id] = item
+    }
+    return out
   },
   /** Everything that changed locally since the last successful sync. */
   pendingChanges(): Partial<HouseholdData> {
@@ -145,8 +170,22 @@ export const store = {
       const sentItem = (sent[c] as Record<string, Base> | undefined)?.[id]
       if (!sentItem || state[c][id].updatedAt > sentItem.updatedAt) dirty[key] = true
     }
-    state = { ...merged, dirty, family, lastSyncAt: Date.now() }
+    const prev: Record<string, Base | null> = {}
+    for (const key of Object.keys(dirty)) if (state.prev && key in state.prev) prev[key] = state.prev[key]
+    state = { ...merged, dirty, prev, family, lastSyncAt: Date.now() }
     emit(false)
+  },
+  /** Mark everything on this phone as waiting to sync (joining a locked household). */
+  markAllDirty() {
+    const dirty: Record<string, true> = { ...state.dirty, settings: true }
+    for (const c of COLLECTIONS) for (const id of Object.keys(state[c])) dirty[`${c}:${id}`] = true
+    state = { ...state, dirty }
+    emit(false)
+  },
+  /** Put back an item that needs sealing again, without changing it. */
+  reseal(c: CollectionName, item: Base) {
+    state = { ...state, [c]: { ...state[c], [item.id]: item }, dirty: { ...state.dirty, [`${c}:${item.id}`]: true } }
+    emit(true)
   },
   /** Signing out keeps nothing from the household on this device. */
   reset() {
