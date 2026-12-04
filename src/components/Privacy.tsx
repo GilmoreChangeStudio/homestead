@@ -25,10 +25,20 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
           then stored on our servers so everyone sees the same thing. Only people you invite can see them.
         </p>
 
+        <h4>Locked, even from us</h4>
+        <p>
+          Your lists, notes, kids, settings and names are locked on your phone before they’re sent, with keys only your household’s
+          phones hold. We store them but can’t read them. We can still see emails, who’s in the household, and when things change.
+        </p>
+        <p>
+          Keep your recovery code somewhere safe. We don’t have a copy, so if you lose every phone and nobody in your household can
+          let a new one in, it’s the only way back.
+        </p>
+
         <h4>Notifications</h4>
         <p>
-          Only if you turn them on. They’re a short summary of what someone else changed, and they can show item names on your lock
-          screen. You choose which kinds you get, per phone.
+          Only if you turn them on. They’re a short summary of what someone else changed, opened on your phone, so we can’t read them.
+          They can show item names on your lock screen. You choose which kinds you get, per phone.
         </p>
 
         <h4>What we never do</h4>
