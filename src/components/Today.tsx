@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { completion, formatTime, ymd, isSchoolDay, minutes, phaseAt, phasesFor, scheduleOf, type Phase } from '../lib/day'
 import { headsUp, outfitFor, summarize, type HeadsUp } from '../lib/outfit'
 import { live, store, uid, useStore } from '../lib/store'
-import { useAuth, useSyncStatus } from '../lib/sync'
+import { useAuth, useMyName, useSyncStatus } from '../lib/sync'
 import { useForecast } from '../lib/useForecast'
 import { describe, hourLabel, isRainCode, toUnit, weatherEmoji, type Forecast } from '../lib/weather'
 import { addGrocery } from '../lib/groceries'
@@ -37,6 +37,7 @@ export function Today({ go }: { go: Go }) {
   const eventsMap = useStore((s) => s.events)
   const family = useStore((s) => s.family)
   const { user, ready: authReady, available: authAvailable } = useAuth()
+  const myNameNow = useMyName()
   const [loggingIn, setLoggingIn] = useState(false)
   const sync = useSyncStatus()
   const { forecast, error } = useForecast(settings.place)
@@ -72,7 +73,7 @@ export function Today({ go }: { go: Go }) {
   const alert =
     pickAlert(phase, forecast, settings, schoolToday, schoolTomorrow) ?? (access.events ? eventAlert(phase, eventsMap, now) : null)
   const comingUp = (emptyPrompt = false) => access.events && <ComingUpCard emptyPrompt={emptyPrompt} />
-  const firstName = user?.name?.split(' ')[0]
+  const firstName = myNameNow?.split(' ')[0]
   const dateLine = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
   const hi = nowPhase === 'morning' && now.getHours() < 5 ? 'Up early' : nowPhase === 'pickup' && !firstName ? 'Afternoon' : hero.hi
 

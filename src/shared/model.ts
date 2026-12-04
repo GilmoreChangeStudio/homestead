@@ -133,6 +133,8 @@ export interface Member {
   sections?: HelperSection[]
   pub?: JsonWebKey // this person's account key (public half), for sealing the household keys to them
   fp?: string // short fingerprint of `pub`
+  /** Locked households: the name others see, sealed with the "common" key. `name` is then empty. */
+  nameEnc?: string
 }
 
 export interface FamilyDoc extends HouseholdData {

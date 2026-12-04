@@ -2,7 +2,7 @@ import * as identity from '@netlify/identity'
 import { useSyncExternalStore } from 'react'
 import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
 import type { KeyView, Wrap } from '../shared/envelope'
-import { store, uid, type FamilyMeta } from './store'
+import { store, uid, useStore, type FamilyMeta } from './store'
 import { api } from './api'
 import { b64url, fromUtf8, newSecret, openName, openWith, ringSubset, sealName, sealWith, unb64, unb64url, utf8, type Ring } from './crypto'
 import {
@@ -67,6 +67,37 @@ export async function initAuth() {
   if (user) await afterSignIn(user.id)
 }
 
+// ---- My display name ---------------------------------------------------------
+// In a locked household the name others see is sealed in the household, so it
+// isn't kept with the login (Netlify) either. Before joining one, it's kept here.
+
+const MY_NAME = 'hs:myname'
+const localName = () => {
+  try {
+    return localStorage.getItem(MY_NAME) || ''
+  } catch {
+    return ''
+  }
+}
+const saveLocalName = (n: string) => {
+  try {
+    localStorage.setItem(MY_NAME, n)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The name I show as: from my household, else this phone, else the login. */
+export function myName(): string {
+  const me = store.get().family?.members.find((m) => m.userId === auth.user?.id)
+  return me?.name || localName() || auth.user?.name || ''
+}
+export const useMyName = () => {
+  useAuth()
+  useStore((s) => s.family)
+  return myName()
+}
+
 /** Every signed-in phone needs its keys first; then sync. */
 async function afterSignIn(userId: string) {
   await initKeys(userId)
@@ -74,7 +105,9 @@ async function afterSignIn(userId: string) {
 }
 
 export async function signUp(name: string, email: string, password: string) {
-  const user = await identity.signup(email, password, name ? { full_name: name } : undefined)
+  // The name stays on the phone (and later sealed in the household), not with the login.
+  if (name) saveLocalName(name)
+  const user = await identity.signup(email, password)
   // With email confirmation on, signup returns an unconfirmed user and no session.
   const confirmed = !!(await identity.getUser())
   if (confirmed) {
@@ -146,12 +179,37 @@ async function receive(res: FamilyResponse, sent: Partial<HouseholdData>) {
   }
   const opened = await openFamily(f as unknown as FamilyDoc, locks, store.get())
   meta.name = (await openName(f.nameEnc, locks.ring, f.id)) ?? store.get().family?.name ?? ''
+  const known = new Map((store.get().family?.members ?? []).map((m) => [m.userId, m.name]))
+  meta.members = await Promise.all(
+    f.members.map(async (m) => ({ ...m, name: (await openName(m.nameEnc, locks.ring, f.id, m.userId)) || m.name || known.get(m.userId) || 'Someone' })),
+  )
   meta.locked = locks.ring ? 0 : opened.locked
   store.applyServer(opened.data, sent, meta)
   for (const { c, item } of opened.reseal) store.reseal(c, item)
   const me = f.members.find((m) => m.userId === auth.user?.id)
   await reviewShares(f.id, f.members, f.keys, me).catch(() => undefined)
   if (f.keys?.rotate && me && roleOf(me) === 'household' && locks.ring) setTimeout(() => void rotateHousehold().catch(() => undefined), 0)
+  // My name is still readable on the server (I just joined, or the household was just locked): seal it.
+  if (me && locks.ring && (!me.nameEnc || me.name)) await sealMyName(f.id, locks.ring).catch(() => undefined)
+}
+
+async function sealMyName(familyId: string, ring: Ring) {
+  const id = auth.user?.id
+  const name = myName()
+  if (!id || !name) return
+  const res = await api<FamilyResponse>('/api/family/rename', { memberNameEnc: await sealName(name, ring, familyId, id) })
+  saveLocalName(name)
+  if (res.family?.members.find((m) => m.userId === id)?.nameEnc) {
+    // Sealed in the household now, so the login doesn't need to keep it.
+    if (auth.user?.name) await identity.updateUser({ data: { full_name: '' } }).then((u) => setAuth({ user: u })).catch(() => undefined)
+  }
+}
+
+/** Every member's name, sealed with these keys (for creating, locking or changing keys). */
+async function sealedNames(members: { userId: string; name: string }[], ring: Ring, familyId: string) {
+  const out: Record<string, string> = {}
+  for (const m of members) if (m.name) out[m.userId] = await sealName(m.name, ring, familyId, m.userId)
+  return out
 }
 
 let rotating: Promise<void> | null = null
@@ -179,6 +237,7 @@ export function rotateHousehold(): Promise<void> {
             epoch: ring.epoch,
             wraps: await wrapsFor(ring, fam.id, keep),
             nameEnc: await sealName(fam.name, ring, fam.id),
+            memberNames: await sealedNames(fam.members, ring, fam.id),
             changes: payload,
           })
           await receive(res, sent)
@@ -288,7 +347,15 @@ export async function createFamily(name: string) {
   const ring = newRing()
   const all = store.allData()
   const { payload, sent } = await sealChanges(all, locksWith(ring))
-  const res = await api<FamilyResponse>('/api/family/create', { id, encrypted: true, wrap: await myWrap(ring, id), nameEnc: await sealName(name || 'Our household', ring, id), changes: payload })
+  const me = auth.user!.id
+  const res = await api<FamilyResponse>('/api/family/create', {
+    id,
+    encrypted: true,
+    wrap: await myWrap(ring, id),
+    nameEnc: await sealName(name || 'Our household', ring, id),
+    memberNames: await sealedNames([{ userId: me, name: myName() || 'Me' }], ring, id),
+    changes: payload,
+  })
   await receive(res, sent)
 }
 
@@ -369,7 +436,12 @@ export async function lockHousehold() {
     const all = store.allData()
     const { payload, sent } = await sealChanges(all, locksWith(ring))
     try {
-      const res = await api<FamilyResponse>('/api/family/lock', { wrap: await myWrap(ring, fam.id), nameEnc: await sealName(fam.name, ring, fam.id), changes: payload })
+      const res = await api<FamilyResponse>('/api/family/lock', {
+        wrap: await myWrap(ring, fam.id),
+        nameEnc: await sealName(fam.name, ring, fam.id),
+        memberNames: await sealedNames(store.get().family?.members ?? fam.members, ring, fam.id),
+        changes: payload,
+      })
       await receive(res, sent)
       return
     } catch (e) {
@@ -383,19 +455,27 @@ export type { Wrap }
 
 /** Change your own display name (login and household) and, for household members, the household's name. */
 export async function renameHousehold(memberName: string, householdName?: string) {
+  const fam = store.get().family
+  if (memberName) saveLocalName(memberName)
+  if (fam?.encrypted) {
+    // Locked: both names travel sealed, and the login keeps no name.
+    const ring = await ringFor(fam.id, fam.keys)
+    if (!ring) throw new Error('This phone doesn’t have the household keys yet')
+    const me = auth.user!.id
+    await receive(
+      await api<FamilyResponse>('/api/family/rename', {
+        memberNameEnc: memberName ? await sealName(memberName, ring, fam.id, me) : undefined,
+        nameEnc: householdName ? await sealName(householdName, ring, fam.id) : undefined,
+      }),
+      {},
+    )
+    return
+  }
   if (memberName && memberName !== auth.user?.name) {
     const user = await identity.updateUser({ data: { full_name: memberName } })
     setAuth({ user })
   }
-  const fam = store.get().family
-  if (fam) {
-    let nameEnc: string | undefined
-    if (fam.encrypted && householdName) {
-      const ring = await ringFor(fam.id, fam.keys)
-      if (ring) nameEnc = await sealName(householdName, ring, fam.id)
-    }
-    await receive(await api<FamilyResponse>('/api/family/rename', { memberName, householdName: fam.encrypted ? undefined : householdName, nameEnc }), {})
-  }
+  if (fam) await receive(await api<FamilyResponse>('/api/family/rename', { memberName, householdName }), {})
 }
 
 export async function updateMember(userId: string, role: Role, sections: HelperSection[]) {

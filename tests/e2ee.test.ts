@@ -236,6 +236,15 @@ describe('locking an existing household', () => {
     })
     expect(serverText()).not.toContain('Kelli secret gift')
     expect(family().todos.t2.k).toBe('me')
+    // Names are sealed too: the server keeps no readable display name.
+    for (const m of family().members) {
+      expect(m.name).toBe('')
+      expect(m.nameEnc).toMatch(/^common\.1\|/)
+    }
+    await on(james, async ({ store, sync }) => {
+      await sync.syncNow()
+      expect(store.store.get().family?.members.map((m) => m.name).sort()).toEqual(['James', 'Kelli'])
+    })
 
     // An edit on one phone reaches the other, sealed in between.
     await on(kelli, async ({ store, sync }) => {
@@ -280,7 +289,9 @@ describe('new households', () => {
     expect(doc.encrypted).toBe(true)
     expect(serverText()).not.toContain('Renew passport')
     expect(serverText()).not.toContain('Okafor')
+    expect(doc.members[0].name).toBe('')
     await on(ana, ({ store }) => {
+      expect(store.store.get().family?.members[0].name).toBe('Ana')
       expect(store.store.get().family?.name).toBe('The Okafor home')
       expect(store.store.get().todos.a1.title).toBe('Renew passport')
     })
@@ -513,6 +524,8 @@ describe('changing keys', () => {
     expect(doc.keys.epoch).toBe(2)
     expect(doc.keys.rotate).toBeFalsy()
     expect(doc.keys.wraps.sam).toBeUndefined()
+    expect(doc.members[0].nameEnc).toMatch(/^common\.2\|/)
+    await on(ana, ({ store }) => expect(store.store.get().family?.members[0].name).toBe('Ana'))
     expect(doc.groceries.a1.k).toBe('groceries.2')
     await on(sam, async ({ crypto }) => {
       expect(await crypto.openItem('groceries', doc.groceries.a1, samLocks!)).toBeNull()

@@ -212,17 +212,17 @@ export async function openItem<T extends Base>(c: CollectionName | 'settings', e
   }
 }
 
-/** The household's name, sealed with the key every member holds. */
-export async function sealName(name: string, ring: Ring, familyId: string) {
+/** The household's name (or, with `userId`, a member's name), sealed with the key every member holds. */
+export async function sealName(name: string, ring: Ring, familyId: string, userId?: string) {
   const k = `common.${ring.epoch}`
-  return `${k}|${await sealWith(unb64(ring.keys[k]), enc.encode(name), `name:${familyId}`)}`
+  return `${k}|${await sealWith(unb64(ring.keys[k]), enc.encode(name), userId ? `member:${familyId}:${userId}` : `name:${familyId}`)}`
 }
-export async function openName(sealed: string | undefined, ring: Ring | null, familyId: string): Promise<string | null> {
+export async function openName(sealed: string | undefined, ring: Ring | null, familyId: string, userId?: string): Promise<string | null> {
   if (!sealed || !ring) return null
   const [k, body] = sealed.split('|')
   if (!ring.keys[k] || !body) return null
   try {
-    return dec.decode(await openWith(unb64(ring.keys[k]), body, `name:${familyId}`))
+    return dec.decode(await openWith(unb64(ring.keys[k]), body, userId ? `member:${familyId}:${userId}` : `name:${familyId}`))
   } catch {
     return null
   }

@@ -118,6 +118,20 @@ function sealedNotes(input: unknown, accepted: Partial<HouseholdData>, by: strin
 }
 const cleanSealedName = (v: unknown) => (typeof v === 'string' && v.length <= 600 && /^[a-zA-Z]+\.\d+\|[A-Za-z0-9+/=]+$/.test(v) ? v : null)
 
+/** Put sealed display names on members (only for people in the household); their readable names go. */
+function withSealedNames(doc: FamilyDoc, names: unknown, only?: string): FamilyDoc {
+  if (!names || typeof names !== 'object') return doc
+  const map = names as Record<string, unknown>
+  return {
+    ...doc,
+    members: doc.members.map((m) => {
+      if (only && m.userId !== only) return m
+      const sealedName = cleanSealedName(map[m.userId])
+      return sealedName ? { ...m, name: '', nameEnc: sealedName } : m
+    }),
+  }
+}
+
 /** Take someone out of a household, along with their copy of its keys. */
 function dropMember(doc: FamilyDoc, userId: string): FamilyDoc {
   const next = { ...doc, members: doc.members.filter((m) => m.userId !== userId) }
@@ -249,7 +263,10 @@ export default async (req: Request, context: Context) => {
         const wrap = cleanWrap(body.wrap)
         const nameEnc = cleanSealedName(body.nameEnc)
         if (!vault || !wrap || wrap.fp !== vault.fp || !nameEnc) return fail('Your phone’s keys aren’t set up yet', 400)
-        family = mergeHousehold({ ...base, name: '', encrypted: true, nameEnc, keys: { epoch: wrap.epoch, wraps: { [user.id]: wrap } } }, sealed(body.changes))
+        family = mergeHousehold(
+          withSealedNames({ ...base, name: '', encrypted: true, nameEnc, keys: { epoch: wrap.epoch, wraps: { [user.id]: wrap } } }, body.memberNames, user.id),
+          sealed(body.changes),
+        )
       } else family = mergeHousehold(base, changes)
       await db().setJSON(`families/${id}`, family, { onlyIfNew: true })
       await db().setJSON(`users/${user.id}`, { familyId: id } satisfies UserLink)
@@ -324,7 +341,12 @@ export default async (req: Request, context: Context) => {
           ...doc,
           name: doc.encrypted ? '' : houseName && canManage(m) ? houseName : doc.name,
           nameEnc: doc.encrypted && nameEnc && canManage(m) ? nameEnc : doc.nameEnc,
-          members: myName ? doc.members.map((x) => (x.userId === user.id ? { ...x, name: myName } : x)) : doc.members,
+          // In a locked household names travel sealed; a readable one is never stored.
+          members: doc.encrypted
+            ? withSealedNames(doc, { [user.id]: body.memberNameEnc }, user.id).members
+            : myName
+              ? doc.members.map((x) => (x.userId === user.id ? { ...x, name: myName } : x))
+              : doc.members,
         }
       })
       return reply(family)
@@ -493,7 +515,7 @@ export default async (req: Request, context: Context) => {
         }
         if (!incoming.settings) return ((error = 'stale'), doc)
         next.settings = incoming.settings
-        next.members = doc.members.map((x) => (x.userId === user.id ? { ...x, pub: vault.pub, fp: vault.fp } : x))
+        next.members = withSealedNames(doc, body.memberNames).members.map((x) => (x.userId === user.id ? { ...x, pub: vault.pub, fp: vault.fp } : x))
         return next
       })
       if (error === 'stale') return fail('Something changed while locking. Trying again…', 409)
@@ -541,6 +563,7 @@ export default async (req: Request, context: Context) => {
         }
         if (!incoming.settings) return ((error = 'stale'), doc)
         next.settings = incoming.settings
+        next.members = withSealedNames(next, body.memberNames).members
         return next
       })
       if (error === 'stale') return fail('Something changed while changing keys. Trying again…', 409)

@@ -16,6 +16,7 @@ import {
   renameHousehold,
   updateMember,
   useAuth,
+  useMyName,
 } from '../lib/sync'
 import { useAccess } from '../lib/access'
 import { roleOf } from '../shared/access'
@@ -240,8 +241,8 @@ function Sharing() {
 }
 
 function SetupHousehold() {
-  const { user } = useAuth()
-  const [name, setName] = useState(user?.name ? `The ${user.name.split(' ').slice(-1)[0]} household` : '')
+  const me = useMyName()
+  const [name, setName] = useState(me ? `The ${me.split(' ').slice(-1)[0]} household` : '')
   const [code, setCode] = useState(sessionStorage.getItem(PENDING_JOIN) ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -409,7 +410,7 @@ function RenameSheet({ onClose }: { onClose: () => void }) {
   const { user } = useAuth()
   const access = useAccess()
   const mine = family.members.find((m) => m.userId === user?.id)
-  const [name, setName] = useState(mine?.name ?? user?.name ?? '')
+  const [name, setName] = useState(mine?.name || user?.name || '')
   const [house, setHouse] = useState(family.name)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
