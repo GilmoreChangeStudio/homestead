@@ -46,67 +46,105 @@ export function Lists({ initial }: { initial?: string }) {
   )
 }
 
-type DueChoice = 'none' | 'today' | 'tomorrow' | 'daily'
+type Bucket = 'anytime' | 'today' | 'tomorrow' | 'later'
+
+/** Which list a to-do belongs in. Overdue ones stay on Today until they're done. */
+function bucketOf(t: Todo, today: string, tomorrow: string): Bucket {
+  if (!t.due) return 'anytime'
+  if (t.due <= today) return 'today'
+  if (t.due === tomorrow) return 'tomorrow'
+  return 'later'
+}
+
+const BUCKET_LABEL: Record<Bucket, string> = { anytime: 'Anytime', today: 'Today', tomorrow: 'Tomorrow', later: 'Later' }
+const EMPTY: Record<Bucket, string> = {
+  anytime: 'Nothing here. Add things that can happen whenever.',
+  today: 'Nothing left for today. Enjoy it.',
+  tomorrow: 'Nothing for tomorrow yet.',
+  later: 'Nothing scheduled further out.',
+}
 
 function TodoList() {
   const map = useStore((s) => s.todos)
   const [text, setText] = useState('')
-  const [due, setDue] = useState<DueChoice>('none')
+  const [bucket, setBucket] = useState<Bucket>('today')
+  const [daily, setDaily] = useState(false)
   const [editing, setEditing] = useState<Todo | null>(null)
+  const today = todayStr()
+  const tomorrow = tomorrowStr()
 
-  const { open, done } = useMemo(() => {
+  const { groups, done } = useMemo(() => {
     const all = live(map)
-    const open = all
-      .filter((t) => !t.done)
-      .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.updatedAt - b.updatedAt)
+    const groups: Record<Bucket, Todo[]> = { anytime: [], today: [], tomorrow: [], later: [] }
+    for (const t of all.filter((t) => !t.done)) groups[bucketOf(t, today, tomorrow)].push(t)
+    for (const list of Object.values(groups)) list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.updatedAt - b.updatedAt)
     const done = all.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
-    return { open, done }
-  }, [map])
+    return { groups, done }
+  }, [map, today, tomorrow])
+  const open = groups[bucket]
+  // "Later" only appears when something is actually scheduled past tomorrow.
+  const buckets: Bucket[] = ['anytime', 'today', 'tomorrow', ...(groups.later.length || bucket === 'later' ? (['later'] as Bucket[]) : [])]
 
   const add = () => {
     const title = text.trim()
     if (!title) return
+    const repeatDaily = daily && bucket === 'today'
     store.upsert('todos', {
       id: uid(),
       updatedAt: 0,
       title,
       done: false,
-      due: due === 'today' || due === 'daily' ? todayStr() : due === 'tomorrow' ? tomorrowStr() : undefined,
-      repeat: due === 'daily' ? 'daily' : undefined,
+      due: bucket === 'today' ? today : bucket === 'tomorrow' ? tomorrow : undefined,
+      repeat: repeatDaily ? 'daily' : undefined,
     })
     setText('')
   }
 
   return (
     <section className="card">
-      <form
-        className="add"
-        onSubmit={(e) => {
-          e.preventDefault()
-          add()
-        }}
-      >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a to-do" aria-label="New to-do" />
-        <button className="btn" disabled={!text.trim()}>
-          Add
-        </button>
-      </form>
-      <div className="pills" role="group" aria-label="When" style={{ margin: '4px 0 8px' }}>
-        {(['none', 'today', 'tomorrow', 'daily'] as DueChoice[]).map((d) => (
-          <button key={d} aria-pressed={due === d} onClick={() => setDue(d)} className="small">
-            {d === 'none' ? 'Anytime' : d === 'today' ? 'Today' : d === 'tomorrow' ? 'Tomorrow' : '↻ Every day'}
+      <div className="todo-tabs" role="tablist" aria-label="Which list">
+        {buckets.map((b) => (
+          <button key={b} role="tab" aria-selected={bucket === b} onClick={() => setBucket(b)}>
+            {BUCKET_LABEL[b]}
+            {groups[b].length > 0 && <span className="count">{groups[b].length}</span>}
           </button>
         ))}
       </div>
-      {due === 'daily' && (
+      {bucket !== 'later' && (
+        <form
+          className="add"
+          onSubmit={(e) => {
+            e.preventDefault()
+            add()
+          }}
+        >
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={bucket === 'anytime' ? 'Add a to-do for anytime' : bucket === 'today' ? 'Add a to-do for today' : 'Add a to-do for tomorrow'}
+            aria-label="New to-do"
+          />
+          <button className="btn" disabled={!text.trim()}>
+            Add
+          </button>
+        </form>
+      )}
+      {bucket === 'today' && (
+        <div className="pills" style={{ margin: '4px 0 8px' }}>
+          <button aria-pressed={daily} onClick={() => setDaily(!daily)} className="small">
+            ↻ Every day
+          </button>
+        </div>
+      )}
+      {bucket === 'today' && daily && (
         <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
           Check it off and it comes back tomorrow. Tap any to-do later for weekdays, weekly or monthly.
         </p>
       )}
-      {open.length === 0 && <div className="empty">Nothing to do. Enjoy it.</div>}
+      {open.length === 0 && <div className="empty">{EMPTY[bucket]}</div>}
       <ul className="rows">
         {open.map((t) => (
-          <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} />
+          <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} inBucket={bucket === 'today' || bucket === 'tomorrow'} />
         ))}
       </ul>
       {done.length > 0 && (
@@ -129,8 +167,10 @@ function TodoList() {
   )
 }
 
-function TodoRow({ t, onEdit }: { t: Todo; onEdit: () => void }) {
-  const due = dueLabel(t.due)
+function TodoRow({ t, onEdit, inBucket }: { t: Todo; onEdit: () => void; inBucket?: boolean }) {
+  // Inside the Today or Tomorrow list, saying "Today" again is noise; overdue still shows.
+  const label = dueLabel(t.due)
+  const due = inBucket && !label?.late ? undefined : label
   return (
     <li className={`row${t.done ? ' done' : ''}`}>
       <Check
