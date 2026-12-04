@@ -96,6 +96,26 @@ function stamp(changes: Partial<HouseholdData>, by: string): Partial<HouseholdDa
 }
 
 const sealed = (v: unknown) => sanitizeSealed(v)
+
+const KINDS = ['added', 'got', 'done', 'planned']
+/** Locked notification notes from a phone: only their shape is checked, the words are sealed. */
+function sealedNotes(input: unknown, accepted: Partial<HouseholdData>, by: string): ActivityEntry[] {
+  if (!Array.isArray(input)) return []
+  const now = Date.now()
+  const out: ActivityEntry[] = []
+  for (const raw of input.slice(0, 60)) {
+    if (!raw || typeof raw !== 'object') continue
+    const n = raw as Record<string, unknown>
+    const c = n.c as (typeof COLLECTIONS)[number]
+    if (!COLLECTIONS.includes(c) || typeof n.id !== 'string' || !(accepted[c] as Record<string, unknown> | undefined)?.[n.id]) continue
+    if (typeof n.kind !== 'string' || !KINDS.includes(n.kind)) continue
+    if (typeof n.k !== 'string' || !/^[a-zA-Z]+\.\d+$/.test(n.k)) continue
+    const e = cleanB64(n.e, 800)
+    if (!e) continue
+    out.push({ c, id: n.id, kind: n.kind as ActivityEntry['kind'], by, at: now, k: n.k, e })
+  }
+  return out
+}
 const cleanSealedName = (v: unknown) => (typeof v === 'string' && v.length <= 600 && /^[a-zA-Z]+\.\d+\|[A-Za-z0-9+/=]+$/.test(v) ? v : null)
 
 /** Take someone out of a household, along with their copy of its keys. */
@@ -191,8 +211,10 @@ export default async (req: Request, context: Context) => {
         if (doc.encrypted) {
           // Sealed with keys the household has since replaced: send back the new keys, keep nothing.
           if (doc.keys && usesOldKeys(sealedChanges, doc.keys.epoch)) return ((rejected = true), doc)
-          // Notifications for locked households are written on the phone (coming in a later step).
-          return mergeHousehold(doc, stamp(allowedChanges(doc, m, sealedChanges), user.id))
+          const ok = allowedChanges(doc, m, sealedChanges)
+          // Notifications: the phone wrote them, sealed. Keep only notes about changes that were accepted.
+          if (doc.members.length > 1) activity = sealedNotes(body.activity, ok, user.id)
+          return mergeHousehold(doc, stamp(ok, user.id))
         }
         const ok = stamp(allowedChanges(doc, m, changes), user.id)
         activity = doc.members.length > 1 ? activityFrom(doc, ok, user.id) : []

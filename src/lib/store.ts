@@ -29,6 +29,8 @@ export interface FamilyMeta {
 
 export interface AppState extends HouseholdData {
   dirty: Record<string, true> // "collection:id" or "settings" waiting to sync
+  /** Each waiting item as it was before this phone changed it (null if new), for notifications. */
+  prev?: Record<string, Base | null>
   family?: FamilyMeta
   onboarded: boolean
   lastSyncAt?: number
@@ -89,10 +91,13 @@ export const store = {
   },
   upsert<C extends CollectionName>(c: C, item: Collections[C][string]) {
     const rec = { ...item, updatedAt: Math.max(Date.now(), (item as Base).updatedAt + 1) }
+    const key = `${c}:${rec.id}`
+    const prev = state.prev ?? {}
     state = {
       ...state,
       [c]: { ...state[c], [rec.id]: rec },
-      dirty: { ...state.dirty, [`${c}:${rec.id}`]: true },
+      dirty: { ...state.dirty, [key]: true },
+      prev: key in prev ? prev : { ...prev, [key]: (state[c][rec.id] as Base | undefined) ?? null },
     }
     emit(true)
   },
@@ -111,6 +116,15 @@ export const store = {
       dirty: { ...state.dirty, settings: true },
     }
     emit(true)
+  },
+  /** The waiting items as they were before this phone changed them. */
+  before(): HouseholdData {
+    const out = { ...emptyCollections(), settings: state.settings } as HouseholdData
+    for (const [key, item] of Object.entries(state.prev ?? {})) {
+      const [c, id] = key.split(':') as [CollectionName, string]
+      if (item && out[c]) (out[c] as Record<string, Base>)[id] = item
+    }
+    return out
   },
   /** Everything that changed locally since the last successful sync. */
   pendingChanges(): Partial<HouseholdData> {
@@ -156,7 +170,9 @@ export const store = {
       const sentItem = (sent[c] as Record<string, Base> | undefined)?.[id]
       if (!sentItem || state[c][id].updatedAt > sentItem.updatedAt) dirty[key] = true
     }
-    state = { ...merged, dirty, family, lastSyncAt: Date.now() }
+    const prev: Record<string, Base | null> = {}
+    for (const key of Object.keys(dirty)) if (state.prev && key in state.prev) prev[key] = state.prev[key]
+    state = { ...merged, dirty, prev, family, lastSyncAt: Date.now() }
     emit(false)
   },
   /** Mark everything on this phone as waiting to sync (joining a locked household). */

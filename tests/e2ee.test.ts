@@ -163,7 +163,7 @@ function seedPlainHousehold() {
     todos: { t1: t('t1', 'Call the dentist'), t2: t('t2', 'Kelli secret gift', { ownerOnly: 'kelli' }) },
     groceries: { g1: g('g1', 'Oat milk') },
     notes: {},
-    kids: { k1: { id: 'k1', name: 'Pip', ageGroup: 'kid', updatedAt: 1000 } },
+    kids: { k1: { id: 'k1', name: 'Pip the kid', ageGroup: 'kid', updatedAt: 1000 } },
     meals: {},
     plan: {},
     events: {},
@@ -194,7 +194,7 @@ describe('locking an existing household', () => {
     const doc = family()
     expect(doc.encrypted).toBe(true)
     expect(doc.name).toBe('')
-    for (const secret of ['Call the dentist', 'Oat milk', 'Pip', 'Ann Arbor', 'Rivera']) expect(serverText()).not.toContain(secret)
+    for (const secret of ['Call the dentist', 'Oat milk', 'Pip the kid', 'Ann Arbor', 'Rivera household']) expect(serverText()).not.toContain(secret)
     // Kelli's private item stays until her own phone seals it.
     expect(doc.todos.t2.title).toBe('Kelli secret gift')
 
@@ -614,5 +614,64 @@ describe('changing keys', () => {
       expect(keys.keysState().status).toBe('phone')
       expect(await keys.restoreWithCode(code)).toBe(false)
     })
+  })
+})
+
+describe('notifications for locked households', () => {
+  it('carry item names that only the right phones can read', async () => {
+    const { loadServiceWorker } = await import('./sw-harness')
+    const ana = await phone('ana', 'Ana')
+    await setUp(ana)
+    await on(ana, ({ sync }) => sync.createFamily('Home'))
+    const ben = await phone('ben', 'Ben')
+    await setUp(ben)
+    const household = await on(ana, ({ sync }) => sync.createInvite('household'))
+    await on(ben, async ({ sync }) => {
+      sessionStorage.setItem(sync.PENDING_JOIN_KEY, household.key!)
+      await sync.joinFamily(household.code)
+    })
+    const sam = await phone('sam', 'Sam')
+    await setUp(sam)
+    const helper = await on(ana, ({ sync }) => sync.createInvite('helper', ['groceries']))
+    await on(sam, async ({ sync }) => {
+      sessionStorage.setItem(sync.PENDING_JOIN_KEY, helper.key!)
+      await sync.joinFamily(helper.code)
+    })
+    // Everyone's phone has opened the keys once (that's when they're kept for notifications).
+    for (const p of [ana, sam]) await on(p, ({ sync }) => sync.syncNow())
+
+    await on(ben, async ({ store, sync }) => {
+      store.store.upsert('groceries', g('n1', 'Oat milk') as never)
+      store.store.upsert('groceries', g('n2', 'Eggs') as never)
+      store.store.upsert('todos', t('n3', 'Call the plumber') as never)
+      store.store.upsert('notes', { id: 'n4', text: 'Secret', updatedAt: 0, ownerOnly: 'ben' } as never)
+      await sync.syncNow()
+    })
+
+    const pending = JSON.parse(env.blobs.get(`pending/${familyId()}`)!.data)
+    expect(pending.entries).toHaveLength(3) // the private note makes no notification
+    for (const word of ['Oat milk', 'Call the plumber', 'Secret']) expect(JSON.stringify(pending)).not.toContain(word)
+
+    const { sealedFor } = await import('../netlify/functions/push-flush.mts')
+    const { defaultPrefs } = await import('../src/shared/activity')
+    const doc = family(familyId())
+    const member = (id: string) => doc.members.find((m: { userId: string }) => m.userId === id)
+
+    // Ana (household) sees everything.
+    const forAna = sealedFor(pending.entries, member('ana'), defaultPrefs())!
+    const anaSw = loadServiceWorker({ indexedDB: ana.idb })
+    expect(await anaSw.__openSealed({ fid: doc.id, ...forAna })).toEqual({ title: 'Ben updated the household', body: '🛒 Oat milk and Eggs\n✅ Call the plumber' })
+
+    // Sam (groceries helper) only gets the groceries, and couldn't open the to-do anyway.
+    const forSam = sealedFor(pending.entries, member('sam'), defaultPrefs())!
+    expect(forSam.notes.map((x) => x.t)).toEqual(['groceries', 'groceries'])
+    const samSw = loadServiceWorker({ indexedDB: sam.idb })
+    expect(await samSw.__openSealed({ fid: doc.id, ...forSam })).toEqual({ title: 'Ben added to groceries', body: 'Oat milk and Eggs' })
+    const todoNote = forAna.notes.find((x) => x.t === 'todos')!
+    expect(await samSw.__openSealed({ fid: doc.id, notes: [todoNote] })).toBeNull()
+
+    // Ben doesn't hear about his own changes, and Ana's choices are respected.
+    expect(sealedFor(pending.entries, member('ben'), defaultPrefs())).toBeNull()
+    expect(sealedFor(pending.entries, member('ana'), { ...defaultPrefs(), groceries: false })!.notes.map((x) => x.t)).toEqual(['todos'])
   })
 })

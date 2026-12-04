@@ -248,10 +248,25 @@ export async function ringFor(familyId: string, view?: KeyView): Promise<Ring | 
   try {
     const ring = await openRing(priv, box, familyId, state.userId)
     rings.set(box, ring)
+    void keepRingForNotifications(familyId, ring)
     return ring
   } catch {
     return null
   }
+}
+
+/**
+ * The notification handler (public/sw.js) runs without the app open, so it
+ * reads the household keys from this phone's storage to open notifications.
+ * Older keys are kept so notes sealed just before a key change still open.
+ */
+async function keepRingForNotifications(familyId: string, ring: Ring) {
+  const key = `ring:${familyId}`
+  const prev = await local.get<Ring>(key)
+  const keys = { ...(prev?.keys ?? {}), ...ring.keys }
+  // Keep the last few epochs only.
+  const keep = Object.keys(keys).filter((k) => Number(k.split('.')[1]) > ring.epoch - 3)
+  await local.set(key, { epoch: ring.epoch, keys: Object.fromEntries(keep.map((k) => [k, keys[k]])) }).catch(() => undefined)
 }
 
 export async function locksFor(familyId: string, view?: KeyView): Promise<Locks | null> {
@@ -344,6 +359,7 @@ export async function forgetKeys() {
     await local.del(secretKey(state.userId))
     await local.del(codeKey(state.userId))
   }
+  await idb('readwrite', (s) => s.clear()).catch(() => undefined)
   secret = priv = personal = null
   pub = null
   rings.clear()

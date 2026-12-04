@@ -73,6 +73,10 @@ export interface Message {
   title: string
   body: string
   url?: string
+  /** Locked households: sealed notes for the phone to open (see public/sw.js). */
+  fid?: string
+  notes?: { t: string; kind: string; k: string; e: string }[]
+  more?: number
 }
 
 /** Send to every phone this person turned notifications on for. Drops phones that have gone away. */

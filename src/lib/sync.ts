@@ -4,7 +4,7 @@ import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/mo
 import type { KeyView, Wrap } from '../shared/envelope'
 import { store, uid, type FamilyMeta } from './store'
 import { api } from './api'
-import { b64url, fromUtf8, newSecret, openName, openWith, ringSubset, sealName, sealWith, unb64url, utf8, type Ring } from './crypto'
+import { b64url, fromUtf8, newSecret, openName, openWith, ringSubset, sealName, sealWith, unb64, unb64url, utf8, type Ring } from './crypto'
 import {
   createAccountKey,
   forgetKeys,
@@ -22,7 +22,8 @@ import {
   wrapsFor,
   type PairAsk,
 } from './keys'
-import { keyNamesFor } from '../shared/envelope'
+import { keyNameFor, keyNamesFor } from '../shared/envelope'
+import { activityFrom, itemName, type ActivityEntry, type NoteBody } from '../shared/activity'
 import { roleOf } from '../shared/access'
 import { COLLECTIONS, type Base } from '../shared/model'
 import { openFamily, sealChanges } from './locked'
@@ -193,13 +194,40 @@ export function rotateHousehold(): Promise<void> {
   return rotating
 }
 
-/** Seal what's going out, if the household is locked. */
-async function prepare(changes: Partial<HouseholdData>) {
+/** Seal what's going out, if the household is locked, along with locked notification notes. */
+async function prepare(changes: Partial<HouseholdData>): Promise<{ payload: unknown; sent: Partial<HouseholdData>; activity?: ActivityEntry[] }> {
   const fam = store.get().family
   if (!fam?.encrypted) return { payload: changes as unknown, sent: changes }
   const locks = await locksFor(fam.id, fam.keys)
   if (!locks) return { payload: {}, sent: {} }
-  return sealChanges(changes, locks)
+  const out = await sealChanges(changes, locks)
+  const activity = fam.members.length > 1 && locks.ring ? await sealNotes(fam, out.sent, locks.ring) : []
+  return { ...out, activity }
+}
+
+/**
+ * The server can't read a locked household, so the phone that made a change
+ * writes the notification text ("Oat milk"), sealed with the same key as the
+ * item, so only people who can see the item can read the note.
+ */
+async function sealNotes(fam: FamilyMeta, sent: Partial<HouseholdData>, ring: Ring): Promise<ActivityEntry[]> {
+  const me = auth.user?.id
+  if (!me) return []
+  const who = fam.members.find((m) => m.userId === me)?.name.split(' ')[0] || 'Someone'
+  const d = new Date()
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const out: ActivityEntry[] = []
+  for (const e of activityFrom(store.before(), sent, me)) {
+    const item = (sent[e.c] as Record<string, Base> | undefined)?.[e.id]
+    if (!item || item.ownerOnly) continue
+    const name = itemName(e, item, store.get().meals, today)
+    if (!name) continue
+    const k = `${keyNameFor(e.c, item)}.${ring.epoch}`
+    if (!ring.keys[k]) continue
+    const body: NoteBody = { name, who }
+    out.push({ ...e, k, e: await sealWith(unb64(ring.keys[k]), utf8(JSON.stringify(body)), `note:${fam.id}:${k}`) })
+  }
+  return out
 }
 
 // ---- Sync -----------------------------------------------------------------
@@ -234,8 +262,8 @@ export function syncNow(opts: { full?: boolean } = {}): Promise<void> {
       const s = store.get()
       // First sync on this device sends everything; later syncs send only edits.
       const changes: Partial<HouseholdData> = opts.full || !s.family ? store.allData() : store.pendingChanges()
-      const { payload, sent } = await prepare(changes)
-      await receive(await api<FamilyResponse>('/api/sync', { changes: payload }), sent)
+      const { payload, sent, activity } = await prepare(changes)
+      await receive(await api<FamilyResponse>('/api/sync', { changes: payload, activity }), sent)
       setStatus('idle')
     } catch (e) {
       setStatus(navigator.onLine ? 'error' : 'offline')
