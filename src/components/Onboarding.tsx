@@ -41,7 +41,7 @@ export function Onboarding({ onSignIn }: { onSignIn: () => void }) {
               <li>
                 <span aria-hidden>🔒</span>
                 <span>
-                  <b>No account needed.</b> Everything stays on this phone until you choose to share it.
+                  <b>Try it before you sign up.</b> Everything stays on this phone. To share lists with your household, you’ll make a free account.
                 </span>
               </li>
               <li>
