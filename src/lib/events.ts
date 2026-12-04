@@ -48,9 +48,31 @@ export function whenLabel(e: HomeEvent, today: string): { text: string; soon: bo
   }
   if (until === 0) return { text: `Today${time}`, soon: true }
   if (until === 1) return { text: `Tomorrow${time}`, soon: true }
-  if (until > 14) return { text: `In ${until} days`, soon: false }
   const d = day(e.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
   return { text: `${d}${time}`, soon: false }
+}
+
+/** The line under a row that already shows its date: "Tomorrow · 3:30 PM", "Saturday · in 9 days", "Day 2 of 5 · until Fri". */
+export function whenDetail(e: HomeEvent, today: string): { text: string; soon: boolean } {
+  const until = daysBetween(today, e.date)
+  const time = e.time ? ` · ${formatTime(e.time)}` : ''
+  const end = lastDay(e)
+  const span = end !== e.date ? ` · until ${day(end).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}` : ''
+  if (until < 0) return { text: `Day ${1 - until} of ${daysBetween(e.date, end) + 1}${span}`, soon: true }
+  if (until === 0) return { text: `Today${time}${span}`, soon: true }
+  if (until === 1) return { text: `Tomorrow${time}${span}`, soon: true }
+  const weekday = day(e.date).toLocaleDateString(undefined, { weekday: 'long' })
+  return { text: `${weekday}${time} · in ${until} days${span}`, soon: false }
+}
+
+/** Every item happening on a given day (multi-day items count on each of their days). */
+export function onDay(events: HomeEvent[], ymd: string): HomeEvent[] {
+  return events.filter((e) => e.date <= ymd && lastDay(e) >= ymd)
+}
+
+export const monthParts = (ymd: string) => {
+  const d = day(ymd)
+  return { month: d.toLocaleDateString(undefined, { month: 'short' }).toUpperCase(), day: d.getDate() }
 }
 
 export const eventLine = (e: HomeEvent) => `${e.title}${e.time ? ` at ${formatTime(e.time)}` : ''}`
