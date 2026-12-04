@@ -56,10 +56,25 @@ export async function signIn(email: string, password: string) {
   await syncNow({ full: true })
 }
 
-export async function signOut() {
+/** Edits on this device that haven't reached the household yet. */
+export const unsavedCount = () => (store.get().family ? Object.keys(store.get().dirty).length : 0)
+
+/**
+ * Save first, then sign out. Signing out clears this device, so if some edits
+ * still haven't reached the household (offline, say), stop and report how many
+ * unless `force` is set.
+ */
+export async function signOut(opts: { force?: boolean } = {}): Promise<{ unsaved: number }> {
+  if (!opts.force && auth.user) {
+    await syncNow()
+    if (unsavedCount()) await syncNow() // an edit may have landed mid-request
+    const unsaved = unsavedCount()
+    if (unsaved) return { unsaved }
+  }
   await identity.logout()
   setAuth({ user: null })
   store.reset()
+  return { unsaved: 0 }
 }
 
 export const requestReset = (email: string) => identity.requestPasswordRecovery(email)
