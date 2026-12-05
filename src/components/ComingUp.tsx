@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useAccess } from '../lib/access'
-import { allAhead, kindEmoji, KINDS, upcoming, whenLabel } from '../lib/events'
+import { allAhead, kindEmoji, KINDS, monthParts, onDay, upcoming, whenDetail } from '../lib/events'
 import { store, uid, useStore } from '../lib/store'
 import type { EventKind, HomeEvent } from '../shared/model'
 import { PrivateSwitch } from './Lists'
@@ -29,7 +29,7 @@ export function ComingUpCard({ emptyPrompt = false }: { emptyPrompt?: boolean })
           )}
           {items.length > 0 && (
             <button className="link" onClick={() => setAll(true)}>
-              All
+              Calendar
             </button>
           )}
         </div>
@@ -54,13 +54,16 @@ function EventRows({ items, today, onEdit }: { items: HomeEvent[]; today: string
   return (
     <ul className="rows">
       {items.map((e) => {
-        const when = whenLabel(e, today)
+        const when = whenDetail(e, today)
+        const { month, day } = monthParts(e.date)
         return (
           <li key={e.id} className="row event" onClick={() => onEdit?.(e)} style={{ cursor: onEdit ? 'pointer' : undefined }}>
-            <span className="meal-emoji" aria-hidden>
-              {kindEmoji(e.kind)}
+            <span className={`date-block${when.soon ? ' soon' : ''}`} aria-hidden>
+              <b>{month}</b>
+              <span>{day}</span>
             </span>
             <span className="txt">
+              <span aria-hidden>{kindEmoji(e.kind)} </span>
               {e.title}
               {e.ownerOnly && <Lock />}
               <span className={`sub${when.soon ? ' soon' : ''}`}>{when.text}</span>
@@ -72,32 +75,104 @@ function EventRows({ items, today, onEdit }: { items: HomeEvent[]; today: string
   )
 }
 
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+const pad = (n: number) => String(n).padStart(2, '0')
+const ymdOf = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`
+
+/** A month at a glance: dots on days with something on, tap a day to see it. */
+function MonthCalendar({ events, today, selected, onSelect }: { events: HomeEvent[]; today: string; selected: string | null; onSelect: (d: string | null) => void }) {
+  const [y0, m0] = today.split('-').map(Number)
+  const [view, setView] = useState({ y: y0, m: m0 - 1 })
+  const first = new Date(view.y, view.m, 1)
+  const daysIn = new Date(view.y, view.m + 1, 0).getDate()
+  const cells: (number | null)[] = [...Array(first.getDay()).fill(null), ...Array.from({ length: daysIn }, (_, i) => i + 1)]
+  const shift = (n: number) => {
+    const d = new Date(view.y, view.m + n, 1)
+    setView({ y: d.getFullYear(), m: d.getMonth() })
+  }
+  const title = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  const atStart = view.y === y0 && view.m === m0 - 1
+  return (
+    <div className="cal">
+      <div className="cal-head">
+        <button className="cal-nav" aria-label="Previous month" disabled={atStart} onClick={() => shift(-1)}>
+          ‹
+        </button>
+        <b>{title}</b>
+        <button className="cal-nav" aria-label="Next month" onClick={() => shift(1)}>
+          ›
+        </button>
+      </div>
+      <div className="cal-grid" role="grid" aria-label={title}>
+        {WEEKDAYS.map((w, i) => (
+          <span key={`w${i}`} className="cal-wd" aria-hidden>
+            {w}
+          </span>
+        ))}
+        {cells.map((d, i) => {
+          if (!d) return <span key={`e${i}`} />
+          const ymd = ymdOf(view.y, view.m, d)
+          const n = onDay(events, ymd).length
+          const past = ymd < today
+          const label = `${new Date(view.y, view.m, d).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}${n ? `, ${n} thing${n > 1 ? 's' : ''}` : ''}`
+          return (
+            <button
+              key={ymd}
+              className={`cal-day${ymd === today ? ' today' : ''}${ymd === selected ? ' sel' : ''}${past ? ' past' : ''}`}
+              aria-label={label}
+              aria-pressed={ymd === selected}
+              disabled={past}
+              onClick={() => onSelect(ymd === selected ? null : ymd)}
+            >
+              {d}
+              {n > 0 && <i className="cal-dot" aria-hidden />}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function AllSheet({ onClose }: { onClose: () => void }) {
   const map = useStore((s) => s.events)
   const access = useAccess()
   const today = todayStr()
   const items = useMemo(() => allAhead(map, today), [map, today])
   const [editing, setEditing] = useState<HomeEvent | 'new' | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const shown = selected ? onDay(items, selected) : items
   // Group by month so a long list stays readable.
   const groups = useMemo(() => {
     const g = new Map<string, HomeEvent[]>()
-    for (const e of items) {
+    for (const e of shown) {
       const k = new Date(`${e.date}T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
       g.set(k, [...(g.get(k) ?? []), e])
     }
     return [...g.entries()]
-  }, [items])
-  if (editing) return <EventEditor event={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+  }, [shown])
+  if (editing) return <EventEditor event={editing === 'new' ? null : editing} initialDate={selected ?? undefined} onClose={() => setEditing(null)} />
+  const selectedLabel = selected && new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
   return (
     <Sheet title="Coming up" onClose={onClose}>
+      <MonthCalendar events={items} today={today} selected={selected} onSelect={setSelected} />
       {access.manage && (
-        <button className="btn block" style={{ marginBottom: 8 }} onClick={() => setEditing('new')}>
-          + Add something
+        <button className="btn block" style={{ margin: '12px 0 8px' }} onClick={() => setEditing('new')}>
+          {selected ? `+ Add on ${new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '+ Add something'}
         </button>
       )}
+      {selected && (
+        <div className="card-head" style={{ marginBottom: 0 }}>
+          <span className="eyebrow">{selectedLabel}</span>
+          <button className="link" onClick={() => setSelected(null)}>
+            Show all
+          </button>
+        </div>
+      )}
+      {selected && !shown.length && <div className="empty">Nothing on this day.</div>}
       {groups.map(([month, list]) => (
         <div key={month}>
-          <div className="eyebrow aisle">{month}</div>
+          {!selected && <div className="eyebrow aisle">{month}</div>}
           <EventRows items={list} today={today} onEdit={access.manage ? setEditing : undefined} />
         </div>
       ))}
@@ -105,11 +180,11 @@ function AllSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-function EventEditor({ event, onClose }: { event: HomeEvent | null; onClose: () => void }) {
+function EventEditor({ event, onClose, initialDate }: { event: HomeEvent | null; onClose: () => void; initialDate?: string }) {
   const access = useAccess()
   const [title, setTitle] = useState(event?.title ?? '')
   const [kind, setKind] = useState<EventKind>(event?.kind ?? 'appointment')
-  const [date, setDate] = useState(event?.date ?? todayStr())
+  const [date, setDate] = useState(event?.date ?? initialDate ?? todayStr())
   const [endDate, setEndDate] = useState(event?.endDate ?? '')
   const [time, setTime] = useState(event?.time ?? '')
   const [mine, setMine] = useState(!!event?.ownerOnly)

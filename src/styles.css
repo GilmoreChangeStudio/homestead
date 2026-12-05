@@ -45,11 +45,16 @@
 }
 html {
   scroll-padding-bottom: 120px;
+  overflow-x: hidden;
+}
+/* clip, not hidden: "hidden" would make body its own scroll box, and with
+   overscroll-behavior below, mouse and trackpad scrolling stopped working on desktop. */
+body {
+  overflow-x: clip;
 }
 html,
 body {
   margin: 0;
-  overflow-x: hidden;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--sans);
@@ -1382,8 +1387,7 @@ textarea.input {
 }
 
 /* ---- Pull to refresh ---- */
-html,
-body {
+html {
   overscroll-behavior-y: contain;
 }
 .ptr {
@@ -1658,4 +1662,136 @@ button.tile:active {
 }
 @media (prefers-reduced-motion: reduce) {
   .live-dot { animation: none; }
+}
+
+/* To-do lists: Anytime / Today / Tomorrow (/ Later) */
+.todo-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.todo-tabs button {
+  flex: 1;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px 6px;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  background: transparent;
+  color: var(--muted);
+}
+.todo-tabs button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.todo-tabs .count {
+  min-width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+
+/* Coming up: calendar-style dates and the month view */
+.date-block {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 50px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  line-height: 1;
+}
+.date-block b {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin-top: 6px;
+}
+.date-block span {
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 5px;
+}
+.date-block.soon {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.cal {
+  background: var(--surface-2);
+  border-radius: 18px;
+  padding: 10px 10px 8px;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.cal-nav {
+  border: 0;
+  background: transparent;
+  font-size: 24px;
+  width: 40px;
+  height: 36px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.cal-nav:disabled {
+  opacity: 0.25;
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+}
+.cal-wd {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.cal-day {
+  position: relative;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  height: 40px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.cal-day.past {
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: default;
+}
+.cal-day.today {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.cal-day.sel {
+  background: var(--ink);
+  color: var(--paper);
+}
+.cal-dot {
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.cal-day.sel .cal-dot {
+  background: var(--paper);
 }

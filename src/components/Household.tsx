@@ -288,10 +288,42 @@ function SetupHousehold() {
         </button>
       </div>
       {err && <p className="error">{err}</p>}
-      <button className="textlink" style={{ paddingLeft: 0 }} onClick={() => void signOut()}>
-        Sign out
-      </button>
+      <SignOutButton />
     </section>
+  )
+}
+
+/** Saves before signing out, and warns if some edits couldn't be saved. */
+function SignOutButton() {
+  const [busy, setBusy] = useState(false)
+  const [unsaved, setUnsaved] = useState(0)
+  const go = async (force = false) => {
+    setBusy(true)
+    const r = await signOut({ force }).catch(() => ({ unsaved: 0 }))
+    setBusy(false)
+    setUnsaved(r.unsaved)
+  }
+  const n = unsaved === 1 ? '1 change' : `${unsaved} changes`
+  return (
+    <>
+      <button className="textlink" style={{ paddingLeft: 0 }} disabled={busy} onClick={() => void go()}>
+        {busy ? 'Saving…' : 'Sign out'}
+      </button>
+      {unsaved > 0 && (
+        <Sheet title="Not saved yet" onClose={() => setUnsaved(0)}>
+          <p>
+            {n} on this device {unsaved === 1 ? 'hasn’t' : 'haven’t'} reached your household yet. You may be offline. Signing out
+            clears this device, so {unsaved === 1 ? 'it' : 'they'} would be lost.
+          </p>
+          <button className="btn block" disabled={busy} onClick={() => void go()}>
+            {busy ? 'Saving…' : 'Try again'}
+          </button>
+          <button className="btn ghost block" style={{ marginTop: 10 }} disabled={busy} onClick={() => void go(true)}>
+            Sign out anyway
+          </button>
+        </Sheet>
+      )}
+    </>
   )
 }
 
@@ -360,9 +392,7 @@ function Members() {
       )}
       {err && <p className="error">{err}</p>}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}>
-        <button className="textlink" style={{ paddingLeft: 0 }} onClick={() => void signOut()}>
-          Sign out
-        </button>
+        <SignOutButton />
         <button className="textlink" style={{ color: 'var(--muted)' }} onClick={() => setConfirmLeave(true)}>
           Leave household
         </button>
