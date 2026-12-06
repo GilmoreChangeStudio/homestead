@@ -1265,12 +1265,18 @@ textarea.input {
   color: var(--muted);
 }
 .moved-toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(104px + var(--safe-b));
+  width: min(504px, calc(100% - 48px));
+  z-index: 25;
+  box-shadow: var(--shadow);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 10px;
-  padding: 10px 14px;
+  padding: 12px 16px;
   border-radius: 14px;
   background: var(--ink);
   color: var(--paper);
