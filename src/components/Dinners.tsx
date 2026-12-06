@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAccess } from '../lib/access'
 import { addGrocery } from '../lib/groceries'
-import { dinnerLabel, nextDays, parseIngredients, safeUrl, shoppingFor, siteName, STARTER_MEALS, type ShoppingLine } from '../lib/meals'
+import { dinnerLabel, movedDinner, nextDays, parseIngredients, safeUrl, shoppingFor, siteName, STARTER_MEALS, type ShoppingLine } from '../lib/meals'
 import { roleOf } from '../shared/access'
-import type { ReactNode } from 'react'
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { live, store, uid, useStore } from '../lib/store'
-import type { Meal } from '../shared/model'
+import type { Meal, PlanDay } from '../shared/model'
 import { IDEA_TAGS, moodFor, notLately, suggestIdeas, type Idea, type IdeaTag } from '../lib/ideas'
 import { useForecast } from '../lib/useForecast'
 import { Check, Sheet, Switch, todayStr } from './ui'
@@ -35,6 +35,24 @@ export function Dinners() {
   const toBuy = useMemo(() => shoppingFor(week, plan, mealsMap, groceries).filter((l) => !l.onList), [week, plan, mealsMap, groceries])
   const planned = week.filter((d) => dinnerLabel(d, plan, mealsMap)).length
 
+  const [moved, setMoved] = useState<{ text: string; undo: PlanDay[] } | null>(null)
+  useEffect(() => {
+    if (!moved) return
+    const t = setTimeout(() => setMoved(null), 6000)
+    return () => clearTimeout(t)
+  }, [moved])
+  const drag = useDayDrag((from, to) => {
+    const before = store.get().plan
+    const label = dinnerLabel(from, before, mealsMap)
+    const swapWith = dinnerLabel(to, before, mealsMap)
+    if (!moveDinner(from, to)) return
+    const when = whenPhrase(dayName(to, week.indexOf(to)))
+    setMoved({
+      text: swapWith ? `Swapped ${label?.name} and ${swapWith.name}` : `Moved ${label?.name} to ${when}`,
+      undo: [from, to].map((d) => (before[d] ? { ...before[d] } : { id: d, updatedAt: 0, deleted: true })),
+    })
+  })
+
   const addStarters = () => {
     for (const m of STARTER_MEALS) store.upsert('meals', { ...m, id: uid(), updatedAt: 0 })
   }
@@ -51,7 +69,14 @@ export function Dinners() {
             const label = dinnerLabel(d, plan, mealsMap)
             return (
               <li key={d}>
-                <button className={`day-row${label ? ' set' : ''}`} disabled={!access.manage} onClick={() => setPlanning(d)}>
+                <button
+                  className={`day-row${label ? ' set' : ''}${drag.from === d ? ' lifted' : ''}${drag.over === d && drag.from !== d ? ' drop' : ''}`}
+                  data-day={d}
+                  disabled={!access.manage}
+                  onPointerDown={label && access.manage ? (e) => drag.start(e, d) : undefined}
+                  onContextMenu={(e) => label && access.manage && e.preventDefault()}
+                  onClick={() => !drag.justDropped() && setPlanning(d)}
+                >
                   <span className="when">{dayName(d, i)}</span>
                   {label ? (
                     <span className="what">
@@ -66,6 +91,26 @@ export function Dinners() {
             )
           })}
         </ul>
+        {access.manage && planned > 0 && !moved && <p className="drag-hint">Hold a dinner and drag it to move it to another day.</p>}
+        {moved && (
+          <div className="moved-toast" role="status">
+            <span>{moved.text}</span>
+            <button
+              className="link"
+              onClick={() => {
+                for (const p of moved.undo) store.upsert('plan', { ...p, updatedAt: store.get().plan[p.id]?.updatedAt ?? 0 })
+                setMoved(null)
+              }}
+            >
+              Undo
+            </button>
+          </div>
+        )}
+        {drag.from && drag.pos && (
+          <div className="drag-ghost" style={{ left: drag.pos.x, top: drag.pos.y }} aria-hidden>
+            {dinnerLabel(drag.from, plan, mealsMap)?.emoji} {dinnerLabel(drag.from, plan, mealsMap)?.name}
+          </div>
+        )}
         {access.manage && toBuy.length > 0 && (
           <button className="btn block" style={{ marginTop: 12 }} onClick={() => setShopping(true)}>
             🛒 Add {toBuy.length} ingredient{toBuy.length === 1 ? '' : 's'} to groceries
@@ -210,6 +255,7 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
           Save
         </button>
       </form>
+      {cur && (cur.mealId || cur.text) && <MoveTo date={date} onMoved={onClose} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 12 }}>
         {onNew && (
           <button
@@ -237,6 +283,44 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
         )}
       </div>
     </Sheet>
+  )
+}
+
+/** The tap version of dragging: send this day's dinner to another night this week. */
+function MoveTo({ date, onMoved }: { date: string; onMoved: () => void }) {
+  const plan = useStore((s) => s.plan)
+  const mealsMap = useStore((s) => s.meals)
+  const today = todayStr()
+  const week = useMemo(() => nextDays(new Date(`${today}T12:00:00`), 7), [today])
+  if (!week.includes(date)) return null
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div className="eyebrow" style={{ marginBottom: 6 }}>
+        Move to another day
+      </div>
+      <div className="pills scroll-x" role="group" aria-label="Move to">
+        {week
+          .filter((d) => d !== date)
+          .map((d) => {
+            const taken = dinnerLabel(d, plan, mealsMap)
+            const name = dayName(d, week.indexOf(d))
+            return (
+              <button
+                key={d}
+                className="small"
+                aria-label={taken ? `${name} (swap with ${taken.name})` : name}
+                onClick={() => {
+                  moveDinner(date, d)
+                  onMoved()
+                }}
+              >
+                {name === 'Tonight' || name === 'Tomorrow' ? name : name.slice(0, 3)}
+                {taken && <span aria-hidden> ⇄</span>}
+              </button>
+            )
+          })}
+      </div>
+    </div>
   )
 }
 
@@ -519,6 +603,95 @@ function IdeaSheet({ item, week, onClose }: { item: Idea | Meal; week: string[];
       )}
     </Sheet>
   )
+}
+
+/** Move a day's dinner to another day (swapping if that day is taken). Returns false if nothing moved. */
+export function moveDinner(from: string, to: string): boolean {
+  const recs = movedDinner(store.get().plan, from, to)
+  if (!recs) return false
+  for (const r of recs) store.upsert('plan', r)
+  return true
+}
+
+const HOLD_MS = 350
+
+/**
+ * Press and hold a day (or click and drag with a mouse), then drop it on another day.
+ * Rows carry `data-day`; whatever row is under the finger when it lifts is the target.
+ */
+function useDayDrag(onDrop: (from: string, to: string) => void) {
+  const [from, setFrom] = useState<string | null>(null)
+  const [over, setOver] = useState<string | null>(null)
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const dropRef = useRef(onDrop)
+  const stopRef = useRef<(() => void) | null>(null)
+  const droppedAt = useRef(0)
+  useEffect(() => {
+    dropRef.current = onDrop
+  })
+  useEffect(() => () => stopRef.current?.(), [])
+
+  const start = (e: ReactPointerEvent, day: string) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    stopRef.current?.()
+    const mouse = e.pointerType === 'mouse'
+    const s = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, over: day as string | null }
+    const dayAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-day]')?.dataset.day ?? null
+    const activate = () => {
+      s.active = true
+      document.body.dataset.dragging = '1'
+      setFrom(day)
+      setOver(day)
+      setPos({ x: s.x, y: s.y })
+      navigator.vibrate?.(12)
+    }
+    const timer = mouse ? undefined : window.setTimeout(activate, HOLD_MS)
+    const move = (ev: PointerEvent) => {
+      s.x = ev.clientX
+      s.y = ev.clientY
+      if (!s.active) {
+        const dist = Math.hypot(ev.clientX - s.x0, ev.clientY - s.y0)
+        if (mouse && dist > 6) activate()
+        else if (!mouse && dist > 10) stop() // they're scrolling, not holding
+        if (!s.active) return
+      }
+      s.over = dayAt(ev.clientX, ev.clientY)
+      setOver(s.over)
+      setPos({ x: ev.clientX, y: ev.clientY })
+    }
+    const up = () => {
+      const target = s.active ? s.over : null
+      if (s.active) droppedAt.current = Date.now()
+      stop()
+      if (target && target !== day) dropRef.current(day, target)
+    }
+    // Once a dinner is lifted, the finger moves it instead of scrolling the page.
+    const touchmove = (ev: TouchEvent) => {
+      if (s.active) ev.preventDefault()
+    }
+    const stop = () => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', stop)
+      document.removeEventListener('touchmove', touchmove)
+      delete document.body.dataset.dragging
+      stopRef.current = null
+      setFrom(null)
+      setOver(null)
+      setPos(null)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', stop)
+    document.addEventListener('touchmove', touchmove, { passive: false })
+    stopRef.current = stop
+  }
+
+  /** A drop ends with a click on the row it started on; that click shouldn't open the planner. */
+  const justDropped = () => Date.now() - droppedAt.current < 350
+
+  return { from, over, pos, start, justDropped }
 }
 
 /** Plan a dinner for a date, keeping whoever was already down to cook it. */
