@@ -40,6 +40,12 @@ export function usePullToRefresh() {
     }
     const onMove = (e: TouchEvent) => {
       if (start.current === null) return
+      if (document.body.dataset.dragging) {
+        // Someone is dragging something (a dinner to another day), not pulling the page.
+        start.current = null
+        setPull(0)
+        return
+      }
       const dy = e.touches[0].clientY - start.current
       if (dy <= 0 || window.scrollY > 0) {
         start.current = dy < 0 ? null : start.current

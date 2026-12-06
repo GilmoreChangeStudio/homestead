@@ -95,3 +95,19 @@ export const siteName = (url: string) => {
     return 'recipe'
   }
 }
+
+/**
+ * Move the dinner planned on `from` to `to`. If `to` already has a dinner, the two swap.
+ * The whole plan moves with it (the dinner, a free-text note, and who's cooking).
+ * Returns the plan records to save, or null if there's nothing to move.
+ */
+export function movedDinner(plan: Record<string, PlanDay>, from: string, to: string): PlanDay[] | null {
+  const src = plan[from]
+  if (from === to || !src || src.deleted || (!src.mealId && !src.text)) return null
+  const dst = plan[to] && !plan[to].deleted ? plan[to] : undefined
+  const body = (p: PlanDay) => ({ mealId: p.mealId, text: p.text, cook: p.cook })
+  return [
+    { id: to, updatedAt: plan[to]?.updatedAt ?? 0, ...body(src) },
+    dst ? { id: from, updatedAt: src.updatedAt, ...body(dst) } : { id: from, updatedAt: src.updatedAt, deleted: true },
+  ]
+}
