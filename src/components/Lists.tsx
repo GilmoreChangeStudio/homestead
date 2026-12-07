@@ -8,7 +8,7 @@ import { useAccess } from '../lib/access'
 import { Dinners } from './Dinners'
 import { AssigneePicker, AssigneeTag } from './Assign'
 import { useAssignees } from '../lib/people'
-import { Check, Lock,  dueLabel, Sheet, Switch, todayStr, tomorrowStr } from './ui'
+import { Check, Lock, dueLabel, Sheet, Switch, todayStr, tomorrowStr, ymd } from './ui'
 
 type ListTab = 'todos' | 'groceries' | 'dinners'
 
@@ -48,22 +48,23 @@ export function Lists({ initial }: { initial?: string }) {
   )
 }
 
-type Bucket = 'anytime' | 'today' | 'tomorrow' | 'later'
+type Bucket = 'anytime' | 'today' | 'tomorrow' | 'later' | 'repeats'
 
 /** Which list a to-do belongs in. Overdue ones stay on Today until they're done. */
-function bucketOf(t: Todo, today: string, tomorrow: string): Bucket {
+function bucketOf(t: Todo, today: string, tomorrow: string): Exclude<Bucket, 'repeats'> {
   if (!t.due) return 'anytime'
   if (t.due <= today) return 'today'
   if (t.due === tomorrow) return 'tomorrow'
   return 'later'
 }
 
-const BUCKET_LABEL: Record<Bucket, string> = { anytime: 'Anytime', today: 'Today', tomorrow: 'Tomorrow', later: 'Later' }
+const BUCKET_LABEL: Record<Bucket, string> = { anytime: 'Anytime', today: 'Today', tomorrow: 'Tomorrow', later: 'Later', repeats: 'Repeats' }
 const EMPTY: Record<Bucket, string> = {
   anytime: 'Nothing here. Add things that can happen whenever.',
   today: 'Nothing left for today. Enjoy it.',
   tomorrow: 'Nothing for tomorrow yet.',
   later: 'Nothing scheduled further out.',
+  repeats: 'Nothing repeats yet. Add the things that come back, like feeding the fish or trash night.',
 }
 
 const MINE_KEY = 'homestead.todos.mine'
@@ -75,6 +76,7 @@ function TodoList() {
   const [text, setText] = useState('')
   const [bucket, setBucket] = useState<Bucket>('today')
   const [daily, setDaily] = useState(false)
+  const [repeatKind, setRepeatKind] = useState<Repeat>('daily')
   const [forWho, setForWho] = useState<string | undefined>()
   const [picking, setPicking] = useState(false)
   const [editing, setEditing] = useState<Todo | null>(null)
@@ -104,15 +106,24 @@ function TodoList() {
 
   const { groups, done } = useMemo(() => {
     const all = live(map).filter((t) => !mine || t.assignee === access.userId)
-    const groups: Record<Bucket, Todo[]> = { anytime: [], today: [], tomorrow: [], later: [] }
-    for (const t of all.filter((t) => !t.done)) groups[bucketOf(t, today, tomorrow)].push(t)
+    const groups: Record<Bucket, Todo[]> = { anytime: [], today: [], tomorrow: [], later: [], repeats: [] }
+    for (const t of all.filter((t) => !t.done)) {
+      const b = bucketOf(t, today, tomorrow)
+      // A repeat that's days away lives under Repeats, not Later.
+      if (!(b === 'later' && t.repeat)) groups[b].push(t)
+    }
     for (const list of Object.values(groups)) list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.updatedAt - b.updatedAt)
+    // Every repeating to-do, in the order they next come up. They still show on Today when due.
+    groups.repeats = all.filter((t) => t.repeat && !t.done).sort((a, b) => (a.due || '').localeCompare(b.due || '') || a.title.localeCompare(b.title))
     const done = all.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
     return { groups, done }
   }, [map, today, tomorrow, mine, access.userId])
   const open = groups[bucket]
   // "Later" only appears when something is actually scheduled past tomorrow.
-  const buckets: Bucket[] = ['anytime', 'today', 'tomorrow', ...(groups.later.length || bucket === 'later' ? (['later'] as Bucket[]) : [])]
+  const buckets: Bucket[] = ['anytime', 'today', 'tomorrow', 'repeats', ...(groups.later.length || bucket === 'later' ? (['later'] as Bucket[]) : [])]
+  // The Repeats badge counts what's still to do today, like the other tabs.
+  // Repeats has no count: they already count on Today when they're due, and the room is tight.
+  const countOf = (b: Bucket) => (b === 'repeats' ? 0 : groups[b].length)
 
   const add = () => {
     const title = text.trim()
@@ -123,8 +134,8 @@ function TodoList() {
       updatedAt: 0,
       title,
       done: false,
-      due: bucket === 'today' ? today : bucket === 'tomorrow' ? tomorrow : undefined,
-      repeat: repeatDaily ? 'daily' : undefined,
+      due: bucket === 'today' || bucket === 'repeats' ? today : bucket === 'tomorrow' ? tomorrow : undefined,
+      repeat: bucket === 'repeats' ? repeatKind : repeatDaily ? 'daily' : undefined,
       // In "Mine", a new to-do is yours unless you picked someone, so it doesn't vanish.
       assignee: forWho ?? (mine ? access.userId : undefined),
     })
@@ -145,9 +156,17 @@ function TodoList() {
       )}
       <div className="todo-tabs" role="tablist" aria-label="Which list">
         {buckets.map((b) => (
-          <button key={b} role="tab" aria-selected={bucket === b} onClick={() => setBucket(b)}>
+          <button
+            key={b}
+            role="tab"
+            aria-selected={bucket === b}
+            onClick={(e) => {
+              setBucket(b)
+              e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+            }}
+          >
             {BUCKET_LABEL[b]}
-            {groups[b].length > 0 && <span className="count">{groups[b].length}</span>}
+            {countOf(b) > 0 && <span className="count">{countOf(b)}</span>}
           </button>
         ))}
       </div>
@@ -162,13 +181,30 @@ function TodoList() {
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={bucket === 'anytime' ? 'Add a to-do for anytime' : bucket === 'today' ? 'Add a to-do for today' : 'Add a to-do for tomorrow'}
+            placeholder={
+              bucket === 'anytime'
+                ? 'Add a to-do for anytime'
+                : bucket === 'today'
+                  ? 'Add a to-do for today'
+                  : bucket === 'repeats'
+                    ? 'Add something that repeats'
+                    : 'Add a to-do for tomorrow'
+            }
             aria-label="New to-do"
           />
           <button className="btn" disabled={!text.trim()}>
             Add
           </button>
         </form>
+      )}
+      {bucket === 'repeats' && (
+        <div className="pills scroll-x" role="group" aria-label="How often" style={{ margin: '4px 0 8px' }}>
+          {(Object.keys(REPEAT_LABELS) as Repeat[]).map((r) => (
+            <button key={r} aria-pressed={repeatKind === r} onClick={() => setRepeatKind(r)} className="small">
+              {REPEAT_LABELS[r]}
+            </button>
+          ))}
+        </div>
       )}
       {bucket !== 'later' && (bucket === 'today' || canAssign) && (
         <div className="pills" style={{ margin: '4px 0 8px' }}>
@@ -202,10 +238,14 @@ function TodoList() {
       {open.length === 0 && <div className="empty">{mine ? 'Nothing here is assigned to you.' : EMPTY[bucket]}</div>}
       <ul className="rows">
         {open.map((t) => (
-          <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} inBucket={bucket === 'today' || bucket === 'tomorrow'} />
+          bucket === 'repeats' ? (
+            <RepeatRow key={t.id} t={t} today={today} onEdit={() => setEditing(t)} />
+          ) : (
+            <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} inBucket={bucket === 'today' || bucket === 'tomorrow'} />
+          )
         ))}
       </ul>
-      {done.length > 0 && (
+      {done.length > 0 && bucket !== 'repeats' && (
         <>
           <div className="card-head" style={{ marginTop: 18, marginBottom: 0 }}>
             <span className="eyebrow">Done</span>
@@ -222,6 +262,35 @@ function TodoList() {
       )}
       {editing && <EditTodo todo={editing} onClose={() => setEditing(null)} />}
     </section>
+  )
+}
+
+/** A repeating to-do: how often, when it's next due, and whether it's done for today. */
+function RepeatRow({ t, today, onEdit }: { t: Todo; today: string; onEdit: () => void }) {
+  const doneToday = !!t.doneAt && t.due !== undefined && t.due > today && ymd(new Date(t.doneAt)) === today
+  const next = dueLabel(t.due)
+  const soon = next?.text === 'Today' ? 'Due today' : next?.text === 'Tomorrow' ? 'Tomorrow' : `Next ${next?.text ?? ''}`
+  const when = doneToday ? (next?.text === 'Tomorrow' ? '✓ Done today' : `✓ Done today · next ${next?.text ?? ''}`) : next?.late ? 'Overdue' : soon
+  return (
+    <li className="row">
+      <Check
+        on={doneToday}
+        label={doneToday ? `Done today: ${t.title}` : `Done: ${t.title}`}
+        // Already done today: checking again would skip the next one, so it stays checked.
+        onToggle={() => !doneToday && store.update('todos', t.id, completion(t, today))}
+      />
+      <span className="txt" onClick={onEdit} style={{ cursor: 'pointer' }}>
+        {t.title}
+        {t.ownerOnly && <Lock />}
+        <span className={`sub${next?.late && !doneToday ? ' late' : ''}`}>
+          ↻ {REPEAT_LABELS[t.repeat!]} · {when}
+        </span>
+      </span>
+      <AssigneeTag id={t.assignee} />
+      <button className="x" aria-label={`Delete ${t.title}`} onClick={() => store.remove('todos', t.id)}>
+        ×
+      </button>
+    </li>
   )
 }
 
