@@ -1928,3 +1928,58 @@ button.tile:active {
   background: var(--surface-2);
   font-size: 15px;
 }
+
+/* Who a to-do is for */
+.who-tag {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sage);
+  background: color-mix(in srgb, var(--sage) 12%, transparent);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.who-tag.me {
+  color: var(--terracotta);
+  background: color-mix(in srgb, var(--terracotta) 12%, transparent);
+}
+.who-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--kid, var(--sage));
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+.who-tag .who-dot {
+  margin-right: 0;
+}
+.who-filter {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-radius: 999px;
+  width: fit-content;
+}
+.who-filter button {
+  border: 0;
+  background: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-weight: 650;
+  font-size: 13px;
+  color: var(--muted);
+}
+.who-filter button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}

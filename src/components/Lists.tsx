@@ -6,6 +6,8 @@ import type { Grocery, Repeat, Todo } from '../shared/model'
 import { addGrocery } from '../lib/groceries'
 import { useAccess } from '../lib/access'
 import { Dinners } from './Dinners'
+import { AssigneePicker, AssigneeTag } from './Assign'
+import { useAssignees } from '../lib/people'
 import { Check, Lock,  dueLabel, Sheet, Switch, todayStr, tomorrowStr } from './ui'
 
 type ListTab = 'todos' | 'groceries' | 'dinners'
@@ -64,23 +66,50 @@ const EMPTY: Record<Bucket, string> = {
   later: 'Nothing scheduled further out.',
 }
 
+const MINE_KEY = 'homestead.todos.mine'
+
 function TodoList() {
   const map = useStore((s) => s.todos)
+  const access = useAccess()
+  const people = useAssignees()
   const [text, setText] = useState('')
   const [bucket, setBucket] = useState<Bucket>('today')
   const [daily, setDaily] = useState(false)
+  const [forWho, setForWho] = useState<string | undefined>()
+  const [picking, setPicking] = useState(false)
   const [editing, setEditing] = useState<Todo | null>(null)
+  const [mineOnly, setMineOnly] = useState(() => {
+    try {
+      return localStorage.getItem(MINE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
   const today = todayStr()
   const tomorrow = tomorrowStr()
+  const canAssign = people.length > 1
+  // "Mine" only matters once something is actually assigned to someone.
+  const anyAssigned = useMemo(() => live(map).some((t) => t.assignee && !t.done), [map])
+  const showMine = canAssign && !!access.userId && (anyAssigned || mineOnly)
+  const mine = showMine && mineOnly
+  const setMine = (v: boolean) => {
+    setMineOnly(v)
+    try {
+      localStorage.setItem(MINE_KEY, v ? '1' : '0')
+    } catch {
+      /* private mode */
+    }
+  }
+  const forLabel = people.find((p) => p.id === forWho)?.label
 
   const { groups, done } = useMemo(() => {
-    const all = live(map)
+    const all = live(map).filter((t) => !mine || t.assignee === access.userId)
     const groups: Record<Bucket, Todo[]> = { anytime: [], today: [], tomorrow: [], later: [] }
     for (const t of all.filter((t) => !t.done)) groups[bucketOf(t, today, tomorrow)].push(t)
     for (const list of Object.values(groups)) list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.updatedAt - b.updatedAt)
     const done = all.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
     return { groups, done }
-  }, [map, today, tomorrow])
+  }, [map, today, tomorrow, mine, access.userId])
   const open = groups[bucket]
   // "Later" only appears when something is actually scheduled past tomorrow.
   const buckets: Bucket[] = ['anytime', 'today', 'tomorrow', ...(groups.later.length || bucket === 'later' ? (['later'] as Bucket[]) : [])]
@@ -96,12 +125,24 @@ function TodoList() {
       done: false,
       due: bucket === 'today' ? today : bucket === 'tomorrow' ? tomorrow : undefined,
       repeat: repeatDaily ? 'daily' : undefined,
+      // In "Mine", a new to-do is yours unless you picked someone, so it doesn't vanish.
+      assignee: forWho ?? (mine ? access.userId : undefined),
     })
     setText('')
   }
 
   return (
     <section className="card">
+      {showMine && (
+        <div className="who-filter" role="group" aria-label="Whose to-dos">
+          <button aria-pressed={!mine} onClick={() => setMine(false)}>
+            Everyone
+          </button>
+          <button aria-pressed={mine} onClick={() => setMine(true)}>
+            👤 Mine
+          </button>
+        </div>
+      )}
       <div className="todo-tabs" role="tablist" aria-label="Which list">
         {buckets.map((b) => (
           <button key={b} role="tab" aria-selected={bucket === b} onClick={() => setBucket(b)}>
@@ -129,19 +170,36 @@ function TodoList() {
           </button>
         </form>
       )}
-      {bucket === 'today' && (
+      {bucket !== 'later' && (bucket === 'today' || canAssign) && (
         <div className="pills" style={{ margin: '4px 0 8px' }}>
-          <button aria-pressed={daily} onClick={() => setDaily(!daily)} className="small">
-            ↻ Every day
-          </button>
+          {bucket === 'today' && (
+            <button aria-pressed={daily} onClick={() => setDaily(!daily)} className="small">
+              ↻ Every day
+            </button>
+          )}
+          {canAssign && (
+            <button aria-pressed={!!forWho} aria-expanded={picking} onClick={() => setPicking(!picking)} className="small">
+              👤 {forLabel ? `For ${forLabel === 'Me' ? 'me' : forLabel}` : 'Assign'}
+            </button>
+          )}
         </div>
+      )}
+      {bucket !== 'later' && canAssign && picking && (
+        <AssigneePicker
+          title=""
+          value={forWho}
+          onChange={(v) => {
+            setForWho(v)
+            setPicking(false)
+          }}
+        />
       )}
       {bucket === 'today' && daily && (
         <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
           Check it off and it comes back tomorrow. Tap any to-do later for weekdays, weekly or monthly.
         </p>
       )}
-      {open.length === 0 && <div className="empty">{EMPTY[bucket]}</div>}
+      {open.length === 0 && <div className="empty">{mine ? 'Nothing here is assigned to you.' : EMPTY[bucket]}</div>}
       <ul className="rows">
         {open.map((t) => (
           <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} inBucket={bucket === 'today' || bucket === 'tomorrow'} />
@@ -187,6 +245,7 @@ function TodoRow({ t, onEdit, inBucket }: { t: Todo; onEdit: () => void; inBucke
           </span>
         )}
       </span>
+      {!t.done && <AssigneeTag id={t.assignee} />}
       <button className="x" aria-label={`Delete ${t.title}`} onClick={() => store.remove('todos', t.id)}>
         ×
       </button>
@@ -200,11 +259,14 @@ function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
   const [repeat, setRepeat] = useState<Repeat | undefined>(todo.repeat)
   const access = useAccess()
   const [mine, setMine] = useState(!!todo.ownerOnly)
+  const [assignee, setAssignee] = useState<string | undefined>(todo.assignee)
   const save = () => {
     // A repeating to-do needs a date to repeat from.
     const d = due || (repeat ? todayStr() : '')
+    // A "Just me" to-do never leaves this phone, so it can only be yours.
+    const who = mine && assignee && assignee !== access.userId && !assignee.startsWith('kid:') ? undefined : assignee
     if (title.trim())
-      store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat, ownerOnly: mine ? access.userId : undefined })
+      store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat, ownerOnly: mine ? access.userId : undefined, assignee: who })
     onClose()
   }
   return (
@@ -230,6 +292,7 @@ function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
           </button>
         ))}
       </div>
+      {!mine && <AssigneePicker value={assignee} onChange={setAssignee} />}
       {access.inFamily && (
         <PrivateSwitch on={mine} onChange={setMine} what="to-do" />
       )}

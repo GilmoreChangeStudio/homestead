@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { OPEN_FIELDS } from '../src/shared/envelope'
 
 // End-to-end tests for locked households: real app code on several "phones"
 // talking to the real server function, with an in-memory Netlify Blobs store.
@@ -484,6 +485,31 @@ describe('changing keys', () => {
       await sync.joinFamily(invite.code)
     })
   }
+
+  it('who a to-do is for stays sealed, and reaches the other grown-up', async () => {
+    const ana = await household()
+    const invite = await on(ana, ({ sync }) => sync.createInvite('household'))
+    const ben = await phone('ben', 'Ben')
+    await setUp(ben)
+    await joinByLink(ben, invite)
+    await on(ana, async ({ store, sync }) => {
+      store.store.upsert('todos', t('a3', 'Call the plumber', { assignee: 'ben' }) as never)
+      store.store.upsert('todos', t('a4', 'Clean your room', { assignee: 'kid:k1' }) as never)
+      await sync.syncNow()
+    })
+    // The server sees only the open envelope fields: nothing about who it's for.
+    for (const id of ['a3', 'a4']) {
+      const env = family(familyId()).todos[id]
+      expect(Object.keys(env).every((k) => (OPEN_FIELDS as readonly string[]).includes(k))).toBe(true)
+    }
+    expect(serverText()).not.toContain('kid:k1')
+    expect(serverText()).not.toContain('assignee')
+    await on(ben, async ({ store, sync }) => {
+      await sync.syncNow()
+      expect(store.store.get().todos.a3.assignee).toBe('ben')
+      expect(store.store.get().todos.a4.assignee).toBe('kid:k1')
+    })
+  })
 
   it('an invite link carries the keys, so nobody has to tap to let them in', async () => {
     const ana = await household()
