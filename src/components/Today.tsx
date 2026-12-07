@@ -7,6 +7,7 @@ import { useForecast } from '../lib/useForecast'
 import { describe, hourLabel, isRainCode, toUnit, weatherEmoji, type Forecast } from '../lib/weather'
 import { addGrocery } from '../lib/groceries'
 import type { Grocery, Kid, Settings, Todo } from '../shared/model'
+import { AssigneeTag } from './Assign'
 import { KidEditor } from './Pickers'
 import { useAccess } from '../lib/access'
 import { dinnerLabel } from '../lib/meals'
@@ -703,6 +704,7 @@ function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title
                   {t.repeat && <span className="repeat" aria-label="repeats"> ↻</span>}
                   {due && due.late && <span className="sub late">{due.text}</span>}
                 </span>
+                <AssigneeTag id={t.assignee} />
               </li>
             )
           })}

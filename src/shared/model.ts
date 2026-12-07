@@ -18,6 +18,8 @@ export interface Todo extends Base {
   due?: string // YYYY-MM-DD
   doneAt?: number
   repeat?: Repeat // recurring: checking it off moves `due` to the next date
+  /** Who it's for: a grown-up's userId, or "kid:<kid id>". Sealed with the rest of the to-do. */
+  assignee?: string
 }
 
 export interface Grocery extends Base {
