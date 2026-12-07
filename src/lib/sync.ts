@@ -1,6 +1,6 @@
 import * as identity from '@netlify/identity'
 import { useSyncExternalStore } from 'react'
-import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
+import type { FamilyDoc, HelperSection, HouseholdData, Role, Settings } from '../shared/model'
 import { store } from './store'
 
 // ---- Auth -----------------------------------------------------------------
@@ -9,6 +9,8 @@ export interface AuthState {
   ready: boolean
   user: identity.User | null
   available: boolean // false when Identity isn't enabled on this deploy (e.g. local dev)
+  /** Arrived from a password-reset email: 'ready' to choose a new password, or the link was 'expired'. */
+  recovery?: 'ready' | 'expired'
 }
 
 let auth: AuthState = { ready: false, user: null, available: true }
@@ -25,11 +27,15 @@ export const useAuth = () =>
   )
 
 export async function initAuth() {
+  // A reset link looks like /#recovery_token=…; note it before handling clears the hash.
+  const fromReset = /recovery_token=/.test(location.hash)
   try {
     const cb = await identity.handleAuthCallback()
-    if (cb?.type === 'recovery') sessionStorage.setItem('hs:recovery', '1')
+    if (cb?.type === 'recovery') setAuth({ recovery: 'ready' })
   } catch {
-    /* bad or expired link: ignore, user can sign in normally */
+    // Bad, used or expired link. A reset link says so; anything else, sign in normally.
+    if (fromReset) setAuth({ recovery: 'expired' })
+    if (/_token=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search)
   }
   try {
     await identity.getSettings()
@@ -39,7 +45,32 @@ export async function initAuth() {
   const user = await identity.getUser()
   setAuth({ ready: true, user })
   identity.onAuthChange((_event, u) => setAuth({ user: u ?? null }))
-  if (user) void syncNow()
+  if (user) void (store.get().family ? syncNow() : keepHouseholdSettings(() => syncNow({ full: true })))
+}
+
+export const endRecovery = () => setAuth({ recovery: undefined })
+
+/**
+ * Bring what's on this phone into an existing household without letting this
+ * phone's settings (town, school days) replace the household's. Lists and
+ * kids merge item by item as always; for settings the household wins and this
+ * phone only fills in what the household hasn't set.
+ */
+async function keepHouseholdSettings(run: () => Promise<void>) {
+  const local = store.get().settings
+  store.set({ settings: { ...local, updatedAt: 0 } })
+  try {
+    await run()
+  } finally {
+    const s = store.get()
+    if (!s.family) store.set({ settings: local })
+    else {
+      const fill = Object.fromEntries(
+        Object.entries(local).filter(([k, v]) => k !== 'id' && k !== 'updatedAt' && v !== undefined && s.settings[k as keyof Settings] === undefined),
+      )
+      if (Object.keys(fill).length) store.updateSettings(fill)
+    }
+  }
 }
 
 export async function signUp(name: string, email: string, password: string) {
@@ -53,7 +84,7 @@ export async function signUp(name: string, email: string, password: string) {
 export async function signIn(email: string, password: string) {
   const user = await identity.login(email, password)
   setAuth({ user })
-  await syncNow({ full: true })
+  await (store.get().family ? syncNow({ full: true }) : keepHouseholdSettings(() => syncNow({ full: true })))
 }
 
 /** Edits on this device that haven't reached the household yet. */
@@ -153,8 +184,10 @@ export async function createFamily(name: string) {
 }
 
 export async function joinFamily(code: string) {
-  const { family } = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
-  if (family) store.applyServer(family, store.allData(), familyMeta(family))
+  await keepHouseholdSettings(async () => {
+    const { family } = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
+    if (family) store.applyServer(family, store.allData(), familyMeta(family))
+  })
 }
 
 export async function createInvite(role: Role = 'household', sections: HelperSection[] = []): Promise<{ code: string; expiresAt: number }> {

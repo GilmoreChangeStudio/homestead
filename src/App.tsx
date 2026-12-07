@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Household, NewPasswordSheet, PENDING_JOIN } from './components/Household'
+import { Household, PENDING_JOIN } from './components/Household'
+import { SaveBar } from './components/Account'
 import { Lists } from './components/Lists'
 import { Notes } from './components/Notes'
 import { Onboarding } from './components/Onboarding'
@@ -30,7 +31,6 @@ export default function App() {
     }
     return null
   })
-  const [recovery, setRecovery] = useState(() => sessionStorage.getItem('hs:recovery') === '1')
 
   const go: Go = useCallback((t, s) => {
     setTab(t)
@@ -78,6 +78,7 @@ export default function App() {
         {tab === 'home' && <Household focus={sub} />}
       </div>
 
+      <SaveBar />
       <nav className="tabbar" aria-label="Main">
         <TabButton id="today" tab={tab} go={go} label="Today" icon={<Icon.sun />} />
         {(access.todos || access.groceries || access.meals) && <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />}
@@ -91,14 +92,6 @@ export default function App() {
       </nav>
 
       {adding && <QuickAdd initial={adding} onClose={() => setAdding(null)} />}
-      {recovery && user && (
-        <NewPasswordSheet
-          onClose={() => {
-            sessionStorage.removeItem('hs:recovery')
-            setRecovery(false)
-          }}
-        />
-      )}
     </div>
   )
 }
