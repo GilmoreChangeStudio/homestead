@@ -1795,3 +1795,136 @@ button.tile:active {
 .cal-day.sel .cal-dot {
   background: var(--paper);
 }
+
+/* ---------- Account: logged-out bar, log in sheet, reset ---------- */
+.app:has(.savebar) {
+  padding-bottom: calc(168px + var(--safe-b));
+}
+.savebar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(88px + var(--safe-b));
+  width: min(528px, calc(100% - 24px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgba(40, 25, 10, 0.16);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  z-index: 19;
+}
+.savebar.has-data {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: var(--accent);
+}
+.savebar-icon {
+  font-size: 18px;
+}
+.savebar-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.2;
+  font-size: 13px;
+}
+.savebar-text b {
+  font-size: 14px;
+}
+.savebar-text span {
+  color: var(--ink-2);
+}
+.savebar-btn {
+  border: 0;
+  border-radius: 12px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--accent-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.savebar-btn.ghost {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  margin-bottom: 14px;
+}
+.auth-tabs button {
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  padding: 10px;
+  border-radius: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.auth-tabs button[aria-selected='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(40, 25, 10, 0.12);
+}
+.pw {
+  position: relative;
+}
+.pw .input {
+  width: 100%;
+  padding-right: 64px;
+}
+.pw-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+  padding: 8px;
+  cursor: pointer;
+}
+.textlink.forgot {
+  justify-self: end;
+  padding: 2px 0;
+  font-size: 14px;
+}
+.textlink.block-link {
+  display: block;
+  margin: 8px auto 0;
+}
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+.auth-err {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.reset-sent ol {
+  padding-left: 20px;
+  margin: 0 0 16px;
+  display: grid;
+  gap: 6px;
+}
+.reset-tip {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  font-size: 15px;
+}

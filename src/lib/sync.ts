@@ -25,7 +25,7 @@ import {
 import { keyNameFor, keyNamesFor } from '../shared/envelope'
 import { activityFrom, itemName, type ActivityEntry, type NoteBody } from '../shared/activity'
 import { roleOf } from '../shared/access'
-import { COLLECTIONS, type Base } from '../shared/model'
+import { COLLECTIONS, type Base, type Settings } from '../shared/model'
 import { openFamily, sealChanges } from './locked'
 
 // ---- Auth -----------------------------------------------------------------
@@ -34,6 +34,8 @@ export interface AuthState {
   ready: boolean
   user: identity.User | null
   available: boolean // false when Identity isn't enabled on this deploy (e.g. local dev)
+  /** Arrived from a password-reset email: 'ready' to choose a new password, or the link was 'expired'. */
+  recovery?: 'ready' | 'expired'
 }
 
 let auth: AuthState = { ready: false, user: null, available: true }
@@ -50,11 +52,15 @@ export const useAuth = () =>
   )
 
 export async function initAuth() {
+  // A reset link looks like /#recovery_token=…; note it before handling clears the hash.
+  const fromReset = /recovery_token=/.test(location.hash)
   try {
     const cb = await identity.handleAuthCallback()
-    if (cb?.type === 'recovery') sessionStorage.setItem('hs:recovery', '1')
+    if (cb?.type === 'recovery') setAuth({ recovery: 'ready' })
   } catch {
-    /* bad or expired link: ignore, user can sign in normally */
+    // Bad, used or expired link. A reset link says so; anything else, sign in normally.
+    if (fromReset) setAuth({ recovery: 'expired' })
+    if (/_token=/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search)
   }
   try {
     await identity.getSettings()
@@ -101,7 +107,33 @@ export const useMyName = () => {
 /** Every signed-in phone needs its keys first; then sync. */
 async function afterSignIn(userId: string) {
   await initKeys(userId)
-  void syncNow({ full: !store.get().family })
+  if (store.get().family) void syncNow()
+  else await keepHouseholdSettings(() => syncNow({ full: true }))
+}
+
+export const endRecovery = () => setAuth({ recovery: undefined })
+
+/**
+ * Bring what's on this phone into an existing household without letting this
+ * phone's settings (town, school days) replace the household's. Lists and
+ * kids merge item by item as always; for settings the household wins and this
+ * phone only fills in what the household hasn't set.
+ */
+async function keepHouseholdSettings(run: () => Promise<void>) {
+  const local = store.get().settings
+  store.set({ settings: { ...local, updatedAt: 0 } })
+  try {
+    await run()
+  } finally {
+    const s = store.get()
+    if (!s.family) store.set({ settings: local })
+    else {
+      const fill = Object.fromEntries(
+        Object.entries(local).filter(([k, v]) => k !== 'id' && k !== 'updatedAt' && v !== undefined && s.settings[k as keyof Settings] === undefined),
+      )
+      if (Object.keys(fill).length) store.updateSettings(fill)
+    }
+  }
 }
 
 export async function signUp(name: string, email: string, password: string) {
@@ -377,22 +409,24 @@ export async function createFamily(name: string) {
 export const PENDING_JOIN_KEY = 'hs:joinkey'
 
 export async function joinFamily(code: string) {
-  store.markAllDirty()
-  const res = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
-  // A locked household can't take this phone's lists until it has the keys: keep them waiting.
-  await receive(res, res.family?.encrypted ? {} : store.allData())
-  // An invite link carries the keys (after the #): open them and keep a copy sealed to my account.
-  const secret = sessionStorage.getItem(PENDING_JOIN_KEY)
-  sessionStorage.removeItem(PENDING_JOIN_KEY)
-  const f = res.family
-  const me = f?.members.find((m) => m.userId === auth.user?.id)
-  if (f?.encrypted && res.inviteBox && secret && me && !f.keys?.mine) {
-    const ring = await openInviteBox(res.inviteBox.box, secret, f.id)
-    if (ring) {
-      await receive(await api<FamilyResponse>('/api/family/share', { wraps: await wrapsFor(ring, f.id, [me]) }), {})
-      await syncNow()
+  await keepHouseholdSettings(async () => {
+    store.markAllDirty()
+    const res = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
+    // A locked household can't take this phone's lists until it has the keys: keep them waiting.
+    await receive(res, res.family?.encrypted ? {} : store.allData())
+    // An invite link carries the keys (after the #): open them and keep a copy sealed to my account.
+    const secret = sessionStorage.getItem(PENDING_JOIN_KEY)
+    sessionStorage.removeItem(PENDING_JOIN_KEY)
+    const f = res.family
+    const me = f?.members.find((m) => m.userId === auth.user?.id)
+    if (f?.encrypted && res.inviteBox && secret && me && !f.keys?.mine) {
+      const ring = await openInviteBox(res.inviteBox.box, secret, f.id)
+      if (ring) {
+        await receive(await api<FamilyResponse>('/api/family/share', { wraps: await wrapsFor(ring, f.id, [me]) }), {})
+        await syncNow()
+      }
     }
-  }
+  })
 }
 
 /**

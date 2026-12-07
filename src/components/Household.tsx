@@ -7,7 +7,6 @@ import {
   joinFamily,
   leaveFamily,
   requestReset,
-  setNewPassword,
   signIn,
   signOut,
   signUp,
@@ -221,12 +220,12 @@ function Sharing() {
         </div>
         <p style={{ marginTop: 0 }} className="muted">
           {pendingJoin
-            ? 'You’ve been invited to a household. Create an account or sign in to join.'
+            ? 'You’ve been invited to a household. Create an account or log in to join.'
             : 'Create a free account so your partner, a grandparent or the sitter sees the same lists, live. Right now everything stays on this phone.'}
         </p>
         {available ? (
           <button className="btn block" onClick={() => setAuthOpen(true)}>
-            {pendingJoin ? 'Join household' : 'Create account or sign in'}
+            {pendingJoin ? 'Join household' : 'Create account or log in'}
           </button>
         ) : (
           <p className="error">Accounts aren’t switched on for this site yet.</p>
@@ -670,14 +669,25 @@ function DeleteAccountSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => void; initialMode?: 'signup' | 'signin' }) {
-  const [mode, setMode] = useState<'signup' | 'signin' | 'reset'>(initialMode)
+type AuthMode = 'signup' | 'signin' | 'reset'
+
+export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => void; initialMode?: AuthMode }) {
+  const [mode, setMode] = useState<AuthMode>(initialMode)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
+  const [err, setErr] = useState<{ text: string; offerReset?: boolean } | null>(null)
   const [info, setInfo] = useState<string | null>(null)
+  const [sentTo, setSentTo] = useState<string | null>(null)
+
+  const switchTo = (m: AuthMode) => {
+    setMode(m)
+    setErr(null)
+    setInfo(null)
+    setSentTo(null)
+  }
 
   const submit = async () => {
     setBusy(true)
@@ -686,114 +696,137 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
     try {
       if (mode === 'signup') {
         const { needsConfirmation } = await signUp(name.trim(), email.trim(), password)
-        if (needsConfirmation) setInfo('Check your email for a confirmation link, then come back and sign in.')
+        if (needsConfirmation) setInfo('Check your email for a confirmation link, then come back and log in.')
         else onClose()
       } else if (mode === 'signin') {
         await signIn(email.trim(), password)
         onClose()
       } else {
         await requestReset(email.trim())
-        setInfo('If that email has an account, a reset link is on its way.')
+        setSentTo(email.trim())
       }
     } catch (e) {
-      setErr(friendly((e as Error).message))
+      setErr(friendly(e as Error & { status?: number }, mode))
     } finally {
       setBusy(false)
     }
   }
 
+  const title = mode === 'reset' ? 'Reset your password' : 'Your account'
+
   return (
-    <Sheet title={mode === 'signup' ? 'Create your account' : mode === 'signin' ? 'Welcome back' : 'Reset password'} onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-      >
-        {mode === 'signup' && (
-          <div className="field">
-            <label htmlFor="an">What should your household call you? (optional)</label>
-            <input id="an" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" placeholder="e.g. Sam" maxLength={30} />
-          </div>
-        )}
-        <div className="field">
-          <label htmlFor="ae">Email</label>
-          <input id="ae" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+    <Sheet title={title} onClose={onClose}>
+      {mode !== 'reset' && (
+        <div className="auth-tabs" role="tablist" aria-label="Log in or create an account">
+          <button role="tab" aria-selected={mode === 'signin'} onClick={() => switchTo('signin')}>
+            Log in
+          </button>
+          <button role="tab" aria-selected={mode === 'signup'} onClick={() => switchTo('signup')}>
+            Create account
+          </button>
         </div>
-        {mode !== 'reset' && (
+      )}
+
+      {mode === 'reset' && sentTo ? (
+        <div className="reset-sent" role="status">
+          <p style={{ marginTop: 0 }}>
+            <b>Check your email.</b> If <b>{sentTo}</b> has an account, a reset link is on its way.
+          </p>
+          <ol>
+            <li>Open the email from The Homestead. It can take a minute, and it may land in spam.</li>
+            <li>Tap the link in it. The Homestead opens.</li>
+            <li>Choose a new password. You’re logged in right after.</li>
+          </ol>
+          <button className="btn block" onClick={() => switchTo('signin')}>
+            Back to log in
+          </button>
+          <button className="textlink block-link" disabled={busy} onClick={() => void submit()}>
+            {busy ? 'Sending…' : 'Didn’t get it? Send again'}
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+        >
+          {mode === 'reset' && <p style={{ marginTop: 0 }}>Enter the email you log in with. We’ll send a link to choose a new password.</p>}
+          {mode === 'signup' && (
+            <div className="field">
+              <label htmlFor="an">What should your household call you? (optional)</label>
+              <input id="an" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="nickname" placeholder="e.g. Sam" maxLength={30} />
+            </div>
+          )}
           <div className="field">
-            <label htmlFor="ap">Password</label>
-            <input
-              id="ap"
-              className="input"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              minLength={8}
-              required
-            />
+            <label htmlFor="ae">Email</label>
+            <input id="ae" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
           </div>
-        )}
-        {err && <p className="error">{err}</p>}
-        {info && <p className="ok">{info}</p>}
-        <button className="btn block" disabled={busy}>
-          {mode === 'signup' ? 'Create account' : mode === 'signin' ? 'Sign in' : 'Send reset link'}
-        </button>
-      </form>
-      <div style={{ textAlign: 'center', marginTop: 8 }}>
-        {mode === 'signup' ? (
-          <button className="textlink" onClick={() => setMode('signin')}>
-            I already have an account
+          {mode !== 'reset' && (
+            <div className="field">
+              <label htmlFor="ap">Password</label>
+              <div className="pw">
+                <input
+                  id="ap"
+                  className="input"
+                  type={show ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  minLength={8}
+                  required
+                />
+                <button type="button" className="pw-toggle" aria-pressed={show} onClick={() => setShow(!show)}>
+                  {show ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              {mode === 'signin' && (
+                <button type="button" className="textlink forgot" onClick={() => switchTo('reset')}>
+                  Forgot password?
+                </button>
+              )}
+              {mode === 'signup' && <div className="hint">At least 8 characters.</div>}
+            </div>
+          )}
+          {err && (
+            <div className="auth-err" role="alert">
+              <p className="error">{err.text}</p>
+              {err.offerReset && (
+                <button type="button" className="btn ghost block" onClick={() => switchTo('reset')}>
+                  Reset my password
+                </button>
+              )}
+            </div>
+          )}
+          {info && <p className="ok">{info}</p>}
+          <button className="btn block" disabled={busy}>
+            {busy ? 'One moment…' : mode === 'signup' ? 'Create account' : mode === 'signin' ? 'Log in' : 'Email me a reset link'}
           </button>
-        ) : (
-          <button className="textlink" onClick={() => setMode('signup')}>
-            Create a new account
-          </button>
-        )}
-        {mode === 'signin' && (
-          <button className="textlink" onClick={() => setMode('reset')}>
-            Forgot password?
-          </button>
-        )}
-      </div>
+          {mode === 'reset' && (
+            <button type="button" className="textlink block-link" onClick={() => switchTo('signin')}>
+              ‹ Back to log in
+            </button>
+          )}
+        </form>
+      )}
       <p className="muted" style={{ fontSize: 12, textAlign: 'center' }}>
-        We use your email only to sign you in and reset your password. Anything already on this phone comes with you into your
-        household.
+        Anything already on this phone comes with you into your account. We use your email only to log you in and reset your
+        password.
       </p>
     </Sheet>
   )
 }
 
-function friendly(msg: string) {
-  if (/invalid.*(grant|login|credentials)|password/i.test(msg)) return 'That email and password don’t match.'
-  if (/already/i.test(msg)) return 'There’s already an account with that email. Try signing in.'
-  if (/confirm/i.test(msg)) return 'Please confirm your email first. Check your inbox.'
-  return msg
-}
-
-export function NewPasswordSheet({ onClose }: { onClose: () => void }) {
-  const [pw, setPw] = useState('')
-  const [err, setErr] = useState<string | null>(null)
-  return (
-    <Sheet title="Choose a new password" onClose={onClose}>
-      <input className="input" type="password" minLength={8} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" aria-label="New password" />
-      {err && <p className="error">{err}</p>}
-      <button
-        className="btn block"
-        style={{ marginTop: 10 }}
-        disabled={pw.length < 8}
-        onClick={async () => {
-          try {
-            await setNewPassword(pw)
-            onClose()
-          } catch (e) {
-            setErr((e as Error).message)
-          }
-        }}
-      >
-        Save password
-      </button>
-    </Sheet>
-  )
+function friendly(e: Error & { status?: number }, mode: AuthMode): { text: string; offerReset?: boolean } {
+  const msg = e.message || ''
+  if (e.status === 429 || /too many|rate limit/i.test(msg))
+    return mode === 'reset'
+      ? { text: 'Too many reset emails for now. Wait a few minutes, then check your inbox and spam before sending another.' }
+      : { text: 'Too many tries for now, so logging in is paused for a few minutes. Resetting your password is the quickest way back in.', offerReset: true }
+  if (mode === 'signin' && /invalid.*(grant|login|credentials)|password|no user/i.test(msg))
+    return { text: 'That email and password don’t match. Check for typos, or reset your password.', offerReset: true }
+  if (/already/i.test(msg)) return { text: 'There’s already an account with that email. Tap Log in above.' }
+  if (/confirm/i.test(msg)) return { text: 'Please confirm your email first. Check your inbox for the link.' }
+  if (/failed to fetch|network/i.test(msg)) return { text: 'Can’t reach the internet right now. Your lists are still safe on this phone.' }
+  return { text: msg }
 }
