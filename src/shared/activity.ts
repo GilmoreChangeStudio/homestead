@@ -14,6 +14,15 @@ export interface ActivityEntry {
   kind: ActivityKind
   by: string // userId
   at: number
+  /** Locked households: the key the note was sealed with ("groceries.2"), and the sealed note itself. */
+  k?: string
+  e?: string
+}
+
+/** What a locked notification note holds, once opened on the phone. */
+export interface NoteBody {
+  name: string // "Oat milk", "Tacos tonight"
+  who: string // the sender's first name
 }
 
 export type NotifyPrefs = Record<NotifyType, boolean>
@@ -35,6 +44,8 @@ const TYPE_OF: Partial<Record<CollectionName, NotifyType>> = {
   events: 'events',
   notes: 'notes',
 }
+
+export const notifyTypeOf = (c: CollectionName): NotifyType | undefined => TYPE_OF[c]
 
 const onList = (g?: Grocery) => !!g && !g.deleted && !g.checked && !g.stocked
 
@@ -94,6 +105,25 @@ function list(names: string[], max = 3) {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+/** How an item reads in a notification. */
+export function itemName(e: Pick<ActivityEntry, 'c' | 'id'>, it: Base, meals: Pick<FamilyDoc, 'meals'>['meals'], today: string): string {
+  if (e.c === 'groceries') return (it as Grocery).name
+  if (e.c === 'todos') return (it as Todo).title
+  if (e.c === 'events') {
+    const ev = it as HomeEvent
+    return `${ev.title}, ${shortDate(ev.date)}`
+  }
+  if (e.c === 'notes') return `“${clip((it as Note).text.split('\n')[0], 50)}”`
+  if (e.c === 'plan') {
+    const d = it as PlanDay
+    const meal = d.mealId ? meals[d.mealId] : undefined
+    const what = meal && !meal.deleted ? meal.name : d.text || ''
+    if (!what) return ''
+    return `${what} ${dayName(e.id, today) === 'tonight' ? 'tonight' : 'on ' + dayName(e.id, today)}`
+  }
+  return ''
+}
+
 export interface Summary {
   title: string
   body: string
@@ -128,20 +158,7 @@ export function summarize(
     if (!type || !prefs[type]) continue
     const it = item(e)
     if (!it || it.deleted || !cols.has(e.c) || !canSeeItem(recipient, e.c, it)) continue
-    let name = ''
-    if (e.c === 'groceries') name = (it as Grocery).name
-    else if (e.c === 'todos') name = (it as Todo).title
-    else if (e.c === 'events') {
-      const ev = it as HomeEvent
-      name = `${ev.title}, ${shortDate(ev.date)}`
-    } else if (e.c === 'notes') name = `“${clip((it as Note).text.split('\n')[0], 50)}”`
-    else if (e.c === 'plan') {
-      const d = it as PlanDay
-      const meal = d.mealId ? doc.meals[d.mealId] : undefined
-      const what = meal && !meal.deleted ? meal.name : d.text || ''
-      if (!what) continue
-      name = `${what} ${dayName(e.id, today) === 'tonight' ? 'tonight' : 'on ' + dayName(e.id, today)}`
-    }
+    const name = itemName(e, it, doc.meals, today)
     if (!name) continue
     const key = `${type}:${e.kind}`
     if (!groups.has(key)) {
@@ -182,4 +199,51 @@ export function summarize(
     body = lines.map((l) => `${emoji[l.type]} ${cap(l.text)}`).join('\n')
   }
   return { title, body, lines: lines.map(({ type, key, text }) => ({ type, text: `${cap(verb[key])}: ${text}` })), by: [...by], who }
+}
+
+/** One opened note from a locked household, ready to word. */
+export interface OpenedNote {
+  type: NotifyType
+  kind: ActivityKind
+  name: string
+  who: string
+}
+
+const VERB: Record<string, string> = {
+  'groceries:added': 'added to groceries',
+  'groceries:got': 'picked up',
+  'todos:added': 'added a to-do',
+  'todos:done': 'finished',
+  'meals:planned': 'planned dinner',
+  'events:added': 'added to Coming up',
+  'notes:added': 'left a note',
+}
+const EMOJI: Record<NotifyType, string> = { groceries: '🛒', todos: '✅', meals: '🍽️', events: '📅', notes: '📝' }
+
+/**
+ * Word a notification from opened notes, the same way as `summarize`.
+ * public/sw.js has a copy of this (a service worker can't import app code);
+ * tests/notify.test.ts checks the two agree.
+ */
+export function composeOpened(notes: OpenedNote[], more = 0): { title: string; body: string } | null {
+  const groups = new Map<string, string[]>()
+  const types = new Map<string, NotifyType>()
+  const who: string[] = []
+  for (const n of notes) {
+    const key = `${n.type}:${n.kind}`
+    if (!VERB[key] || !n.name) continue
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(clip(n.name))
+    types.set(key, n.type)
+    who.push(n.who || 'Someone')
+  }
+  if (!groups.size) return null
+  const people = list(who, 2)
+  const keys = [...groups.keys()]
+  const tail = more > 0 ? `\n…and ${more} more` : ''
+  if (keys.length === 1) {
+    const v = VERB[keys[0]]
+    return { title: `${people} ${v === 'added a to-do' && groups.get(keys[0])!.length > 1 ? 'added to-dos' : v}`, body: cap(list(groups.get(keys[0])!)) + tail }
+  }
+  return { title: `${people} updated the household`, body: keys.map((k) => `${EMOJI[types.get(k)!]} ${cap(list(groups.get(k)!))}`).join('\n') + tail }
 }

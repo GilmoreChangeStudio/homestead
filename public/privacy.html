@@ -63,7 +63,7 @@
     <main>
       <a class="back" href="/">← The Homestead</a>
       <h1>Privacy policy</h1>
-      <p class="muted">Effective December 3, 2026</p>
+      <p class="muted">Effective December 7, 2026</p>
 
       <p>
         The Homestead is a household hub for parents and heads of household: the weather and what the kids should wear, to-dos,
@@ -76,6 +76,7 @@
         <ul>
           <li>Without an account, everything stays on your phone. Nothing comes to us.</li>
           <li>With an account, your household’s lists are stored on our servers so everyone you invite sees the same thing.</li>
+          <li>They’re end-to-end encrypted: locked on your phone before they leave it, with keys only your household’s phones hold. We can’t read them.</li>
           <li>We send your town or rough location to a weather service to get your forecast, and nothing else goes with it.</li>
           <li>No ads, no tracking or analytics scripts, and we never sell or rent your information.</li>
           <li>You can delete your account at any time in the app, and it’s gone right away.</li>
@@ -89,7 +90,10 @@
       </p>
 
       <h2>2. What we keep when you share with your household</h2>
-      <p>Sharing needs an account. Here is everything stored, and why:</p>
+      <p>
+        Sharing needs an account. Here is everything stored, and why. Items marked <b>locked</b> are end-to-end encrypted (see
+        “Our own access” below): we store them, but we can’t read them.
+      </p>
       <table>
         <thead>
           <tr><th>What</th><th>Why</th></tr>
@@ -100,28 +104,32 @@
             <td>To sign you in, confirm your email and reset your password. Passwords are stored hashed, never in plain text.</td>
           </tr>
           <tr>
-            <td>The name you choose to show</td>
+            <td>The name you choose to show (<b>locked</b>)</td>
             <td>So others in your household know who added what. A nickname is fine.</td>
           </tr>
           <tr>
-            <td>Your household: its name, who’s in it, and each person’s role (household member or helper) and what helpers can see</td>
-            <td>To show the right things to the right people.</td>
+            <td>Your household’s name (<b>locked</b>). Who’s in it, by account, and each person’s role (household member or helper) and which sections helpers can see</td>
+            <td>To show the right things to the right people. Membership and roles stay readable to us so we can enforce who gets what.</td>
           </tr>
           <tr>
-            <td>To-dos, groceries, notes, saved dinners and recipe links, the dinner plan and who’s cooking, and things coming up</td>
+            <td>To-dos, groceries, notes, saved dinners and recipe links, the dinner plan and who’s cooking, and things coming up (<b>locked</b>)</td>
             <td>So everyone in the household sees the same lists, live.</td>
           </tr>
           <tr>
-            <td>Your kids, if you add them: a nickname or label, an age range, whether they run cold, and a color</td>
+            <td>Your kids, if you add them: a nickname or label, an age range, whether they run cold, and a color (<b>locked</b>)</td>
             <td>To suggest what to wear. We never ask for real names, birthdays, schools or photos.</td>
           </tr>
           <tr>
-            <td>Your town (or a location rounded to about 1 km), time zone, school days and drop-off and pickup times</td>
+            <td>Your town (or a location rounded to about 1 km), time zone, school days and drop-off and pickup times (<b>locked</b>)</td>
             <td>For the forecast and the right advice at the right time of day.</td>
           </tr>
           <tr>
-            <td>Who last changed each item, and when</td>
+            <td>Who last changed each item, and when, and which list or section it belongs to</td>
             <td>To keep everyone’s phones in step, and for “Since you last looked” and notifications.</td>
+          </tr>
+          <tr>
+            <td>Encryption keys: each person’s public key, and the household’s keys locked to each phone or to your recovery code</td>
+            <td>So your phones can open your household’s lists. We only ever hold them locked; we can’t open them.</td>
           </tr>
           <tr>
             <td>If you turn on notifications: a delivery address for each phone, and which kinds of change you want to hear about</td>
@@ -134,13 +142,31 @@
       <ul>
         <li>Household members see the household’s lists, except items someone marked <b>“Just me”</b>. Those are only ever sent to the person who made them.</li>
         <li>Helpers (a grandparent, sitter or nanny) see only the sections you pick for them, and only the notes and Coming up items you mark “Share with helpers”. Helpers can’t see other people’s email addresses.</li>
-        <li>These rules are enforced on our servers, so a helper’s phone never receives what they aren’t shown.</li>
+        <li>These rules are enforced twice: our servers only send a helper what they’re shown, and a helper’s phone only ever gets the keys for those sections.</li>
       </ul>
 
-      <h3>Our own access</h3>
+      <h3>Our own access: end-to-end encryption</h3>
       <p>
-        Household data is stored on our servers and isn’t end-to-end encrypted, so it is technically reachable by us. We only look at
-        it when you ask us to help with a problem, or when the law requires it.
+        Your household’s lists, notes, kids’ details, settings, the household name and people’s names are locked on your phone
+        before they’re sent, using keys that only your household’s phones hold. We store them, but we can’t read them, and neither
+        could anyone who broke into our servers or asked us to hand them over. We use the encryption built into your browser
+        (AES-256 and P-256), not our own.
+      </p>
+      <p>What we can still see, because the app needs it to work:</p>
+      <ul>
+        <li>Email addresses, and who is in which household with which role.</li>
+        <li>When items change, who changed them, which list they’re on, and whether they’re “Just me” or shared with helpers. Not what they say.</li>
+        <li>That a notification is due, and for which phones. Not what it says.</li>
+      </ul>
+      <p>
+        <b>Your recovery code.</b> When you set up encryption, the app gives you a recovery code. It’s the only way back into your
+        household’s lists if you lose all your phones and nobody in your household can let a new one in. We don’t have a copy and
+        can’t reset it. If it’s lost along with your phones, the lists can’t be recovered, by you or by us.
+      </p>
+      <p>
+        <b>Households from before encryption.</b> A household made before encryption stays readable on our servers until someone in
+        it taps <b>Lock your household</b>. Each person’s own “Just me” items lock the next time their phone opens the app after they set up their recovery code. We only
+        look at readable data when you ask us to help with a problem, or when the law requires it.
       </p>
 
       <h2>3. Weather and location</h2>
@@ -154,8 +180,10 @@
       <h2>4. Notifications</h2>
       <p>
         If you turn on notifications, we keep a delivery address for that phone. When someone else in your household changes
-        something, we send a short summary, such as “Alex added to groceries: milk, eggs and 2 more”, through your phone maker’s
-        push service (Apple, Google, Mozilla or Microsoft). The message is encrypted on the way, so those services can’t read it.
+        something, your phone shows a short summary, such as “Alex added to groceries: milk, eggs and 2 more”. The names in it are
+        locked by the phone that made the change and only opened on yours, so we pass the notification along without being able to
+        read it. It travels through your phone maker’s push service (Apple, Google, Mozilla or Microsoft), encrypted on the way, so
+        those services can’t read it either.
       </p>
       <p>
         Notifications only include things you can already see in the app, never your own changes, and only the kinds you choose.
@@ -167,7 +195,7 @@
       <h2>5. Who else handles your data</h2>
       <p>We use a small number of service providers, only to run the app:</p>
       <ul>
-        <li><b>Netlify</b> hosts the app, stores accounts and household data (in the United States), and sends account emails such as confirmations and password resets.</li>
+        <li><b>Netlify</b> hosts the app, stores accounts and household data (in the United States, locked as described in section 2), and sends account emails such as confirmations and password resets.</li>
         <li><b>Open-Meteo</b> provides the weather (section 3).</li>
         <li><b>Apple, Google, Mozilla or Microsoft</b> deliver notifications to your phone if you turn them on (section 4).</li>
       </ul>
@@ -206,7 +234,7 @@
       <h2>9. Your rights</h2>
       <p>
         You can see and change almost everything we keep directly in the app. You can also ask us for a copy of your data, to
-        correct it, or to delete it, by emailing <a href="mailto:james@gilmorechangestudio.com">james@gilmorechangestudio.com</a>. Depending on where you live (for
+        correct it, or to delete it (locked data comes back locked, because we can’t open it), by emailing <a href="mailto:james@gilmorechangestudio.com">james@gilmorechangestudio.com</a>. Depending on where you live (for
         example the EU, the UK or California), you may have further rights under local law, and we will honor them. We don’t sell
         personal information.
       </p>
@@ -220,8 +248,8 @@
 
       <h2>11. Security</h2>
       <p>
-        Everything between the app and our servers travels over an encrypted connection (HTTPS). Access is checked on the server for
-        every request. No system is perfectly secure, but if a breach ever affects your information, we will tell you.
+        Everything between the app and our servers travels over an encrypted connection (HTTPS), and household data is also
+        end-to-end encrypted (section 2). Access is checked on the server for every request. No system is perfectly secure, but if a breach ever affects your information, we will tell you.
       </p>
 
       <h2>12. Changes to this policy</h2>

@@ -1,12 +1,12 @@
-import { getStore } from '@netlify/blobs'
 import webpush from 'web-push'
+import { db } from './db.ts'
 import { defaultPrefs, NOTIFY_TYPES, type ActivityEntry, type NotifyPrefs } from '../../src/shared/activity.ts'
 
 // Push notifications: each person's phones and choices are kept in Blobs under
 // push/<userId>. Changes wait in pending/<familyId> so a burst of edits turns
 // into one notification (see push-flush).
 
-export const db = () => getStore({ name: 'homestead', consistency: 'strong' })
+export { db }
 
 export interface Sub {
   endpoint: string
@@ -73,6 +73,10 @@ export interface Message {
   title: string
   body: string
   url?: string
+  /** Locked households: sealed notes for the phone to open (see public/sw.js). */
+  fid?: string
+  notes?: { t: string; kind: string; k: string; e: string }[]
+  more?: number
 }
 
 /** Send to every phone this person turned notifications on for. Drops phones that have gone away. */

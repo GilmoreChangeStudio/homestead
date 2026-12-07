@@ -1,7 +1,32 @@
 import * as identity from '@netlify/identity'
 import { useSyncExternalStore } from 'react'
-import type { FamilyDoc, HelperSection, HouseholdData, Role, Settings } from '../shared/model'
-import { store } from './store'
+import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
+import type { KeyView, Wrap } from '../shared/envelope'
+import { store, uid, useStore, type FamilyMeta } from './store'
+import { api } from './api'
+import { b64url, fromUtf8, newSecret, openName, openWith, ringSubset, sealName, sealWith, unb64, unb64url, utf8, type Ring } from './crypto'
+import {
+  createAccountKey,
+  forgetKeys,
+  initKeys,
+  keysReady,
+  keysState,
+  locksFor,
+  locksWith,
+  myWrap,
+  newRing,
+  notePairAsk,
+  ownAccountKey,
+  reviewShares,
+  ringFor,
+  wrapsFor,
+  type PairAsk,
+} from './keys'
+import { keyNameFor, keyNamesFor } from '../shared/envelope'
+import { activityFrom, itemName, type ActivityEntry, type NoteBody } from '../shared/activity'
+import { roleOf } from '../shared/access'
+import { COLLECTIONS, type Base, type Settings } from '../shared/model'
+import { openFamily, sealChanges } from './locked'
 
 // ---- Auth -----------------------------------------------------------------
 
@@ -45,7 +70,45 @@ export async function initAuth() {
   const user = await identity.getUser()
   setAuth({ ready: true, user })
   identity.onAuthChange((_event, u) => setAuth({ user: u ?? null }))
-  if (user) void (store.get().family ? syncNow() : keepHouseholdSettings(() => syncNow({ full: true })))
+  if (user) await afterSignIn(user.id)
+}
+
+// ---- My display name ---------------------------------------------------------
+// In a locked household the name others see is sealed in the household, so it
+// isn't kept with the login (Netlify) either. Before joining one, it's kept here.
+
+const MY_NAME = 'hs:myname'
+const localName = () => {
+  try {
+    return localStorage.getItem(MY_NAME) || ''
+  } catch {
+    return ''
+  }
+}
+const saveLocalName = (n: string) => {
+  try {
+    localStorage.setItem(MY_NAME, n)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The name I show as: from my household, else this phone, else the login. */
+export function myName(): string {
+  const me = store.get().family?.members.find((m) => m.userId === auth.user?.id)
+  return me?.name || localName() || auth.user?.name || ''
+}
+export const useMyName = () => {
+  useAuth()
+  useStore((s) => s.family)
+  return myName()
+}
+
+/** Every signed-in phone needs its keys first; then sync. */
+async function afterSignIn(userId: string) {
+  await initKeys(userId)
+  if (store.get().family) void syncNow()
+  else await keepHouseholdSettings(() => syncNow({ full: true }))
 }
 
 export const endRecovery = () => setAuth({ recovery: undefined })
@@ -74,17 +137,22 @@ async function keepHouseholdSettings(run: () => Promise<void>) {
 }
 
 export async function signUp(name: string, email: string, password: string) {
-  const user = await identity.signup(email, password, name ? { full_name: name } : undefined)
+  // The name stays on the phone (and later sealed in the household), not with the login.
+  if (name) saveLocalName(name)
+  const user = await identity.signup(email, password)
   // With email confirmation on, signup returns an unconfirmed user and no session.
   const confirmed = !!(await identity.getUser())
-  if (confirmed) setAuth({ user })
+  if (confirmed) {
+    setAuth({ user })
+    await initKeys(user.id)
+  }
   return { needsConfirmation: !confirmed }
 }
 
 export async function signIn(email: string, password: string) {
   const user = await identity.login(email, password)
   setAuth({ user })
-  await (store.get().family ? syncNow({ full: true }) : keepHouseholdSettings(() => syncNow({ full: true })))
+  await afterSignIn(user.id)
 }
 
 /** Edits on this device that haven't reached the household yet. */
@@ -104,6 +172,7 @@ export async function signOut(opts: { force?: boolean } = {}): Promise<{ unsaved
   }
   await identity.logout()
   setAuth({ user: null })
+  await forgetKeys()
   store.reset()
   return { unsaved: 0 }
 }
@@ -113,22 +182,159 @@ export const setNewPassword = (password: string) => identity.updateUser({ passwo
 
 // ---- API ------------------------------------------------------------------
 
-export async function api<T>(path: string, body?: unknown): Promise<T> {
-  await identity.refreshSession().catch(() => null)
-  const res = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'same-origin',
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status })
-  return data as T
+export { api }
+
+type ServerFamily = Omit<FamilyDoc, 'keys'> & { keys?: KeyView }
+type FamilyResponse = {
+  family: ServerFamily | null
+  pair?: PairAsk | null
+  /** The server refused changes sealed with keys the household has replaced. */
+  rejected?: boolean
+  /** Keys from an invite link, still sealed with the secret in the link. */
+  inviteBox?: { box: string; epoch: number }
 }
 
-type FamilyResponse = { family: FamilyDoc | null }
+let myPairId: string | undefined
+export const setMyPairId = (id?: string) => (myPairId = id)
 
-const familyMeta = (f: FamilyDoc) => ({ id: f.id, name: f.name, members: f.members })
+/**
+ * Take the server's answer and fold it into this phone. A locked household
+ * arrives sealed: open what this phone can, using the keys it holds.
+ */
+async function receive(res: FamilyResponse, sent: Partial<HouseholdData>) {
+  notePairAsk(res.pair, myPairId)
+  if (res.rejected) {
+    // Our changes used old keys. Keep them waiting, take the new keys, and send them again.
+    sent = {}
+    again = true
+  }
+  const f = res.family
+  if (!f) {
+    store.set({ family: undefined })
+    return
+  }
+  const meta: FamilyMeta = { id: f.id, name: f.name, members: f.members, encrypted: !!f.encrypted, keys: f.keys }
+  if (!f.encrypted) {
+    store.applyServer(f as FamilyDoc, sent, meta)
+    return
+  }
+  const locks = await locksFor(f.id, f.keys)
+  if (!locks) {
+    // This phone isn't unlocked: keep what's here, change nothing.
+    store.set({ family: { ...meta, name: store.get().family?.name ?? '', locked: undefined } })
+    return
+  }
+  const opened = await openFamily(f as unknown as FamilyDoc, locks, store.get())
+  meta.name = (await openName(f.nameEnc, locks.ring, f.id)) ?? store.get().family?.name ?? ''
+  const known = new Map((store.get().family?.members ?? []).map((m) => [m.userId, m.name]))
+  meta.members = await Promise.all(
+    f.members.map(async (m) => ({ ...m, name: (await openName(m.nameEnc, locks.ring, f.id, m.userId)) || m.name || known.get(m.userId) || 'Someone' })),
+  )
+  meta.locked = locks.ring ? 0 : opened.locked
+  store.applyServer(opened.data, sent, meta)
+  for (const { c, item } of opened.reseal) store.reseal(c, item)
+  const me = f.members.find((m) => m.userId === auth.user?.id)
+  await reviewShares(f.id, f.members, f.keys, me).catch(() => undefined)
+  if (f.keys?.rotate && me && roleOf(me) === 'household' && locks.ring) setTimeout(() => void rotateHousehold().catch(() => undefined), 0)
+  // My name is still readable on the server (I just joined, or the household was just locked): seal it.
+  if (me && locks.ring && (!me.nameEnc || me.name)) await sealMyName(f.id, locks.ring).catch(() => undefined)
+}
+
+async function sealMyName(familyId: string, ring: Ring) {
+  const id = auth.user?.id
+  const name = myName()
+  if (!id || !name) return
+  const res = await api<FamilyResponse>('/api/family/rename', { memberNameEnc: await sealName(name, ring, familyId, id) })
+  saveLocalName(name)
+  if (res.family?.members.find((m) => m.userId === id)?.nameEnc) {
+    // Sealed in the household now, so the login doesn't need to keep it.
+    if (auth.user?.name) await identity.updateUser({ data: { full_name: '' } }).then((u) => setAuth({ user: u })).catch(() => undefined)
+  }
+}
+
+/** Every member's name, sealed with these keys (for creating, locking or changing keys). */
+async function sealedNames(members: { userId: string; name: string }[], ring: Ring, familyId: string) {
+  const out: Record<string, string> = {}
+  for (const m of members) if (m.name) out[m.userId] = await sealName(m.name, ring, familyId, m.userId)
+  return out
+}
+
+let rotating: Promise<void> | null = null
+/** A key change in progress, if any (tests wait for it). */
+export const pendingRotation = () => rotating ?? Promise.resolve()
+
+/**
+ * Swap in new household keys after someone leaves, is removed, loses access
+ * to sections, or loses a phone. Everything is sealed again with the new keys,
+ * and only people who still belong (and already had keys) get a copy.
+ */
+export function rotateHousehold(): Promise<void> {
+  rotating ??= (async () => {
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await syncNow({ full: true })
+        const fam = store.get().family
+        if (!fam?.encrypted || !fam.keys?.rotate) return
+        const ring = newRing(fam.keys.epoch + 1)
+        const keep = fam.members.filter((m) => m.userId === auth.user?.id || (m.fp && fam.keys!.have[m.userId]?.fp === m.fp))
+        const all = store.allData()
+        const { payload, sent } = await sealChanges(all, locksWith(ring))
+        try {
+          const res = await api<FamilyResponse>('/api/family/rotate', {
+            epoch: ring.epoch,
+            wraps: await wrapsFor(ring, fam.id, keep),
+            nameEnc: await sealName(fam.name, ring, fam.id),
+            memberNames: await sealedNames(fam.members, ring, fam.id),
+            changes: payload,
+          })
+          await receive(res, sent)
+          return
+        } catch (e) {
+          if ((e as { status?: number }).status !== 409 || attempt === 3) throw e
+        }
+      }
+    } finally {
+      rotating = null
+    }
+  })()
+  return rotating
+}
+
+/** Seal what's going out, if the household is locked, along with locked notification notes. */
+async function prepare(changes: Partial<HouseholdData>): Promise<{ payload: unknown; sent: Partial<HouseholdData>; activity?: ActivityEntry[] }> {
+  const fam = store.get().family
+  if (!fam?.encrypted) return { payload: changes as unknown, sent: changes }
+  const locks = await locksFor(fam.id, fam.keys)
+  if (!locks) return { payload: {}, sent: {} }
+  const out = await sealChanges(changes, locks)
+  const activity = fam.members.length > 1 && locks.ring ? await sealNotes(fam, out.sent, locks.ring) : []
+  return { ...out, activity }
+}
+
+/**
+ * The server can't read a locked household, so the phone that made a change
+ * writes the notification text ("Oat milk"), sealed with the same key as the
+ * item, so only people who can see the item can read the note.
+ */
+async function sealNotes(fam: FamilyMeta, sent: Partial<HouseholdData>, ring: Ring): Promise<ActivityEntry[]> {
+  const me = auth.user?.id
+  if (!me) return []
+  const who = fam.members.find((m) => m.userId === me)?.name.split(' ')[0] || 'Someone'
+  const d = new Date()
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const out: ActivityEntry[] = []
+  for (const e of activityFrom(store.before(), sent, me)) {
+    const item = (sent[e.c] as Record<string, Base> | undefined)?.[e.id]
+    if (!item || item.ownerOnly) continue
+    const name = itemName(e, item, store.get().meals, today)
+    if (!name) continue
+    const k = `${keyNameFor(e.c, item)}.${ring.epoch}`
+    if (!ring.keys[k]) continue
+    const body: NoteBody = { name, who }
+    out.push({ ...e, k, e: await sealWith(unb64(ring.keys[k]), utf8(JSON.stringify(body)), `note:${fam.id}:${k}`) })
+  }
+  return out
+}
 
 // ---- Sync -----------------------------------------------------------------
 
@@ -150,6 +356,8 @@ let again = false
 
 export function syncNow(opts: { full?: boolean } = {}): Promise<void> {
   if (!auth.user) return Promise.resolve()
+  // Not before this phone's keys are sorted out (made, confirmed, or let in).
+  if (keysState().status !== 'ready') return Promise.resolve()
   if (inFlight) {
     again = true
     return inFlight
@@ -159,14 +367,15 @@ export function syncNow(opts: { full?: boolean } = {}): Promise<void> {
     try {
       const s = store.get()
       // First sync on this device sends everything; later syncs send only edits.
-      const sent: Partial<HouseholdData> = opts.full || !s.family ? store.allData() : store.pendingChanges()
-      const { family } = await api<FamilyResponse>('/api/sync', { changes: sent })
-      if (family) store.applyServer(family, sent, familyMeta(family))
-      else store.set({ family: undefined })
+      const changes: Partial<HouseholdData> = opts.full || !s.family ? store.allData() : store.pendingChanges()
+      const { payload, sent, activity } = await prepare(changes)
+      await receive(await api<FamilyResponse>('/api/sync', { changes: payload, activity }), sent)
       setStatus('idle')
     } catch (e) {
       setStatus(navigator.onLine ? 'error' : 'offline')
-      if ((e as { status?: number }).status === 401) setAuth({ user: null })
+      const code = (e as { status?: number }).status
+      if (code === 401) setAuth({ user: null })
+      if (code === 426) location.reload()
     } finally {
       inFlight = null
       if (again) {
@@ -178,48 +387,159 @@ export function syncNow(opts: { full?: boolean } = {}): Promise<void> {
   return inFlight
 }
 
+/** A new household is locked from the start: this phone makes its keys. */
 export async function createFamily(name: string) {
-  const { family } = await api<FamilyResponse>('/api/family/create', { name, changes: store.allData() })
-  if (family) store.applyServer(family, store.allData(), familyMeta(family))
+  if (!keysReady()) throw new Error('Set up this phone’s keys first')
+  const id = uid()
+  const ring = newRing()
+  const all = store.allData()
+  const { payload, sent } = await sealChanges(all, locksWith(ring))
+  const me = auth.user!.id
+  const res = await api<FamilyResponse>('/api/family/create', {
+    id,
+    encrypted: true,
+    wrap: await myWrap(ring, id),
+    nameEnc: await sealName(name || 'Our household', ring, id),
+    memberNames: await sealedNames([{ userId: me, name: myName() || 'Me' }], ring, id),
+    changes: payload,
+  })
+  await receive(res, sent)
 }
+
+export const PENDING_JOIN_KEY = 'hs:joinkey'
 
 export async function joinFamily(code: string) {
   await keepHouseholdSettings(async () => {
-    const { family } = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
-    if (family) store.applyServer(family, store.allData(), familyMeta(family))
+    store.markAllDirty()
+    const res = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
+    // A locked household can't take this phone's lists until it has the keys: keep them waiting.
+    await receive(res, res.family?.encrypted ? {} : store.allData())
+    // An invite link carries the keys (after the #): open them and keep a copy sealed to my account.
+    const secret = sessionStorage.getItem(PENDING_JOIN_KEY)
+    sessionStorage.removeItem(PENDING_JOIN_KEY)
+    const f = res.family
+    const me = f?.members.find((m) => m.userId === auth.user?.id)
+    if (f?.encrypted && res.inviteBox && secret && me && !f.keys?.mine) {
+      const ring = await openInviteBox(res.inviteBox.box, secret, f.id)
+      if (ring) {
+        await receive(await api<FamilyResponse>('/api/family/share', { wraps: await wrapsFor(ring, f.id, [me]) }), {})
+        await syncNow()
+      }
+    }
   })
 }
 
-export async function createInvite(role: Role = 'household', sections: HelperSection[] = []): Promise<{ code: string; expiresAt: number }> {
-  return api('/api/family/invite', { role, sections })
+/**
+ * Make an invite. For a locked household the link also carries the keys the
+ * new person gets, sealed with a secret that's only in the link.
+ */
+export async function createInvite(role: Role = 'household', sections: HelperSection[] = []): Promise<{ code: string; expiresAt: number; key?: string }> {
+  const fam = store.get().family
+  const ring = fam?.encrypted ? await ringFor(fam.id, fam.keys) : null
+  if (!fam || !ring) return api('/api/family/invite', { role, sections })
+  const secret = newSecret()
+  const box = await sealWith(secret, utf8(JSON.stringify(ringSubset(ring, keyNamesFor(role, sections)))), `invite:${fam.id}`)
+  const res = await api<{ code: string; expiresAt: number }>('/api/family/invite', { role, sections, box, epoch: ring.epoch })
+  return { ...res, key: b64url(secret) }
 }
+
+async function openInviteBox(box: string, secret: string, familyId: string): Promise<Ring | null> {
+  try {
+    return JSON.parse(fromUtf8(await openWith(unb64url(secret), box, `invite:${familyId}`)))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * "I lost a phone": a new account key (and recovery code), so the lost phone
+ * can't open anything new. My household keys move to the new account key, my
+ * "Just me" items get sealed again, and the household swaps in new keys.
+ */
+export async function replaceAccountKey() {
+  const fam = store.get().family
+  const ring = fam?.encrypted ? await ringFor(fam.id, fam.keys) : null
+  const s = store.get()
+  for (const c of COLLECTIONS)
+    for (const item of Object.values(s[c] as Record<string, Base>)) if (item.ownerOnly === auth.user?.id) store.reseal(c, { ...item, updatedAt: item.updatedAt + 1 })
+  await createAccountKey(true)
+  const me = fam?.members.find((m) => m.userId === auth.user?.id)
+  if (fam && ring && me) {
+    const mine = { ...me, ...ownAccountKey() }
+    await receive(await api<FamilyResponse>('/api/family/share', { wraps: await wrapsFor(ring, fam.id, [mine]) }), {})
+  }
+}
+
+/**
+ * Lock an existing household: seal every item on this phone and replace the
+ * readable copy on the server in one step. Retries if someone changed something meanwhile.
+ */
+export async function lockHousehold() {
+  if (!keysReady()) throw new Error('Set up this phone’s keys first')
+  const fam = store.get().family
+  if (!fam || fam.encrypted) return
+  const ring: Ring = newRing()
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await syncNow({ full: true })
+    if (store.get().family?.encrypted) return
+    const all = store.allData()
+    const { payload, sent } = await sealChanges(all, locksWith(ring))
+    try {
+      const res = await api<FamilyResponse>('/api/family/lock', {
+        wrap: await myWrap(ring, fam.id),
+        nameEnc: await sealName(fam.name, ring, fam.id),
+        memberNames: await sealedNames(store.get().family?.members ?? fam.members, ring, fam.id),
+        changes: payload,
+      })
+      await receive(res, sent)
+      return
+    } catch (e) {
+      if ((e as { status?: number }).status !== 409 || attempt === 3) throw e
+    }
+  }
+}
+
+export type { Wrap }
+
 
 /** Change your own display name (login and household) and, for household members, the household's name. */
 export async function renameHousehold(memberName: string, householdName?: string) {
+  const fam = store.get().family
+  if (memberName) saveLocalName(memberName)
+  if (fam?.encrypted) {
+    // Locked: both names travel sealed, and the login keeps no name.
+    const ring = await ringFor(fam.id, fam.keys)
+    if (!ring) throw new Error('This phone doesn’t have the household keys yet')
+    const me = auth.user!.id
+    await receive(
+      await api<FamilyResponse>('/api/family/rename', {
+        memberNameEnc: memberName ? await sealName(memberName, ring, fam.id, me) : undefined,
+        nameEnc: householdName ? await sealName(householdName, ring, fam.id) : undefined,
+      }),
+      {},
+    )
+    return
+  }
   if (memberName && memberName !== auth.user?.name) {
     const user = await identity.updateUser({ data: { full_name: memberName } })
     setAuth({ user })
   }
-  if (store.get().family) {
-    const { family } = await api<FamilyResponse>('/api/family/rename', { memberName, householdName })
-    if (family) store.set({ family: familyMeta(family) })
-  }
+  if (fam) await receive(await api<FamilyResponse>('/api/family/rename', { memberName, householdName }), {})
 }
 
 export async function updateMember(userId: string, role: Role, sections: HelperSection[]) {
-  const { family } = await api<FamilyResponse>('/api/family/update-member', { userId, role, sections })
-  if (family) store.set({ family: familyMeta(family) })
+  await receive(await api<FamilyResponse>('/api/family/update-member', { userId, role, sections }), {})
 }
 
 export async function removeMember(userId: string) {
-  const { family } = await api<FamilyResponse>('/api/family/remove-member', { userId })
-  if (family) store.set({ family: familyMeta(family) })
+  await receive(await api<FamilyResponse>('/api/family/remove-member', { userId }), {})
 }
 
 export async function deleteAccount() {
   await api('/api/family/delete-account', {})
   await identity.logout().catch(() => undefined)
   setAuth({ user: null })
+  await forgetKeys()
   store.reset()
   try {
     localStorage.clear()
