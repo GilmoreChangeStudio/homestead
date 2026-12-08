@@ -2071,3 +2071,21 @@ button.tile:active {
   text-decoration: underline;
   font-weight: 800;
 }
+
+/* Repeats: a dot on the tab when something is due today */
+.todo-tabs .due-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 2px;
+}
+.repeats-hint {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: left;
+}
