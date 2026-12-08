@@ -214,7 +214,7 @@ function LetPhoneIn() {
           </div>
           <div className="foot">
             <button className="btn block" onClick={() => setMode('pair')}>
-              Approve from my other phone
+              Approve from my phone
             </button>
             <button className="btn block ghost" onClick={() => setMode('code')}>
               Use my recovery code
@@ -258,8 +258,11 @@ function Pair({ onBack }: { onBack: () => void }) {
         <button className="textlink back" onClick={onBack}>
           ‹ Back
         </button>
-        <h1>Open The Homestead on your other phone</h1>
-        <p className="lead">It will ask to let this phone in. Check that it shows the same number, then tap Approve.</p>
+        <h1>Open The Homestead on your phone</h1>
+        <p className="lead">
+          If notifications are on, your phone will get one. Open the app there and it will ask to let this device in. Check that
+          it shows the same number, then tap Approve.
+        </p>
         <div className="code big" aria-live="polite">
           {code ? `${code.slice(0, 3)} ${code.slice(3)}` : '··· ···'}
         </div>
@@ -382,8 +385,8 @@ export function PairApproveSheet() {
   }, [pairAsk])
   if (!pairAsk || !code) return null
   return (
-    <Sheet title="Signing in on another phone?" onClose={() => void denyPairing(pairAsk)}>
-      <p>Only approve if your other phone is showing this number:</p>
+    <Sheet title="Signing in somewhere new?" onClose={() => void denyPairing(pairAsk)}>
+      <p>Only approve if the new phone or computer is showing this number:</p>
       <div className="code big">{`${code.slice(0, 3)} ${code.slice(3)}`}</div>
       <button
         className="btn block"

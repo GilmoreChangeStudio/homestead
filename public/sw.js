@@ -152,7 +152,7 @@ self.addEventListener('push', (e) => {
       body: msg.body,
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      tag: 'household',
+      tag: msg.tag || 'household',
       renotify: true,
       data: { url: msg.url },
     })
