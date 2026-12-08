@@ -1,4 +1,5 @@
 import * as identity from '@netlify/identity'
+import { forgetSignIn, keepSignedIn, rememberEmail, restoreSignIn } from './session'
 import { useSyncExternalStore } from 'react'
 import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
 import type { KeyView, Wrap } from '../shared/envelope'
@@ -67,9 +68,20 @@ export async function initAuth() {
   } catch {
     setAuth({ available: false })
   }
+  // Put back a login the phone dropped when the app was closed, before Identity looks.
+  restoreSignIn()
   const user = await identity.getUser()
+  keepSignedIn()
   setAuth({ ready: true, user })
-  identity.onAuthChange((_event, u) => setAuth({ user: u ?? null }))
+  identity.onAuthChange((event, u) => {
+    if (event === 'logout') forgetSignIn()
+    else keepSignedIn()
+    setAuth({ user: u ?? null })
+  })
+  // Phones may close the app without warning once it's in the background.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && auth.user) keepSignedIn()
+  })
   if (user) await afterSignIn(user.id)
 }
 
@@ -140,6 +152,7 @@ export async function signUp(name: string, email: string, password: string) {
   // The name stays on the phone (and later sealed in the household), not with the login.
   if (name) saveLocalName(name)
   const user = await identity.signup(email, password)
+  rememberEmail(email)
   // With email confirmation on, signup returns an unconfirmed user and no session.
   const confirmed = !!(await identity.getUser())
   if (confirmed) {
@@ -151,6 +164,8 @@ export async function signUp(name: string, email: string, password: string) {
 
 export async function signIn(email: string, password: string) {
   const user = await identity.login(email, password)
+  rememberEmail(email)
+  keepSignedIn()
   setAuth({ user })
   await afterSignIn(user.id)
 }
@@ -170,6 +185,7 @@ export async function signOut(opts: { force?: boolean } = {}): Promise<{ unsaved
     const unsaved = unsavedCount()
     if (unsaved) return { unsaved }
   }
+  forgetSignIn()
   await identity.logout()
   setAuth({ user: null })
   await forgetKeys()
@@ -537,6 +553,7 @@ export async function removeMember(userId: string) {
 
 export async function deleteAccount() {
   await api('/api/family/delete-account', {})
+  forgetSignIn()
   await identity.logout().catch(() => undefined)
   setAuth({ user: null })
   await forgetKeys()

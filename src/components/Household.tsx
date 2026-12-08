@@ -18,6 +18,7 @@ import {
   useMyName,
 } from '../lib/sync'
 import { useAccess } from '../lib/access'
+import { lastEmail } from '../lib/session'
 import { roleOf } from '../shared/access'
 import { HELPER_SECTIONS, type HelperSection, type Member, type Role } from '../shared/model'
 import type { Kid } from '../shared/model'
@@ -674,7 +675,7 @@ type AuthMode = 'signup' | 'signin' | 'reset'
 export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => void; initialMode?: AuthMode }) {
   const [mode, setMode] = useState<AuthMode>(initialMode)
   const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(() => (initialMode === 'signin' ? lastEmail() : ''))
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -684,6 +685,7 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
 
   const switchTo = (m: AuthMode) => {
     setMode(m)
+    if (m === 'signin' && !email) setEmail(lastEmail())
     setErr(null)
     setInfo(null)
     setSentTo(null)
@@ -760,7 +762,7 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
           )}
           <div className="field">
             <label htmlFor="ae">Email</label>
-            <input id="ae" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+            <input id="ae" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete={mode === 'signup' ? 'email' : 'username'} required />
           </div>
           {mode !== 'reset' && (
             <div className="field">
