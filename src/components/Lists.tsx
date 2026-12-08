@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AISLES } from '../lib/aisles'
-import { completion, REPEAT_LABELS } from '../lib/day'
+import { completion, listOf, moveTo, REPEAT_LABELS, TODO_LISTS, type TodoListName } from '../lib/day'
 import { live, store, uid, useStore } from '../lib/store'
 import type { Grocery, Repeat, Todo } from '../shared/model'
 import { addGrocery } from '../lib/groceries'
@@ -80,6 +80,12 @@ function TodoList() {
   const [forWho, setForWho] = useState<string | undefined>()
   const [picking, setPicking] = useState(false)
   const [editing, setEditing] = useState<Todo | null>(null)
+  const [moved, setMoved] = useState<Moved | null>(null)
+  useEffect(() => {
+    if (!moved) return
+    const t = setTimeout(() => setMoved(null), 6000)
+    return () => clearTimeout(t)
+  }, [moved])
   const [mineOnly, setMineOnly] = useState(() => {
     try {
       return localStorage.getItem(MINE_KEY) === '1'
@@ -260,7 +266,17 @@ function TodoList() {
           </ul>
         </>
       )}
-      {editing && <EditTodo todo={editing} onClose={() => setEditing(null)} />}
+      {editing && <EditTodo todo={editing} onClose={() => setEditing(null)} onMoved={setMoved} />}
+      {moved && (
+        <UndoMove
+          moved={moved}
+          onDone={() => setMoved(null)}
+          onShow={() => {
+            setBucket(moved.to)
+            setMoved(null)
+          }}
+        />
+      )}
     </section>
   )
 }
@@ -322,7 +338,58 @@ function TodoRow({ t, onEdit, inBucket }: { t: Todo; onEdit: () => void; inBucke
   )
 }
 
-function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
+interface Moved {
+  id: string
+  to: TodoListName
+  prev: Pick<Todo, 'due' | 'repeat' | 'done' | 'doneAt'>
+  at: number
+}
+
+/** "Moved to Repeats · Show · Undo", for a few seconds after a move. */
+function UndoMove({ moved, onDone, onShow }: { moved: Moved; onDone: () => void; onShow: () => void }) {
+  const label = TODO_LISTS.find((l) => l.id === moved.to)?.label
+  return (
+    <div className="undo-bar" role="status">
+      <span>Moved to {label}</span>
+      <button className="link" onClick={onShow}>
+        Show
+      </button>
+      <button
+        className="link"
+        onClick={() => {
+          store.update('todos', moved.id, moved.prev)
+          onDone()
+        }}
+      >
+        Undo
+      </button>
+    </div>
+  )
+}
+
+/** One tap to move a to-do to another list. */
+function MoveTo({ todo, onMove }: { todo: Todo; onMove: (to: TodoListName) => void }) {
+  const here = listOf(todo, todayStr(), tomorrowStr())
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <div className="label" style={{ marginBottom: 6 }}>
+        Move to
+      </div>
+      <div className="move-to" role="group" aria-label="Move to">
+        {TODO_LISTS.map((l) => (
+          <button key={l.id} aria-pressed={here === l.id} disabled={here === l.id} onClick={() => onMove(l.id)}>
+            <span aria-hidden className="move-emoji">
+              {l.emoji}
+            </span>
+            {l.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function EditTodo({ todo, onClose, onMoved }: { todo: Todo; onClose: () => void; onMoved?: (m: Moved) => void }) {
   const [title, setTitle] = useState(todo.title)
   const [due, setDue] = useState(todo.due ?? '')
   const [repeat, setRepeat] = useState<Repeat | undefined>(todo.repeat)
@@ -338,8 +405,15 @@ function EditTodo({ todo, onClose }: { todo: Todo; onClose: () => void }) {
       store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat, ownerOnly: mine ? access.userId : undefined, assignee: who })
     onClose()
   }
+  const move = (to: TodoListName) => {
+    const patch = moveTo(todo, to, todayStr(), tomorrowStr())
+    store.update('todos', todo.id, { ...patch, ...(title.trim() && title.trim() !== todo.title ? { title: title.trim() } : {}) })
+    onMoved?.({ id: todo.id, to, prev: { due: todo.due, repeat: todo.repeat, done: todo.done, doneAt: todo.doneAt }, at: Date.now() })
+    onClose()
+  }
   return (
     <Sheet title="Edit to-do" onClose={onClose}>
+      <MoveTo todo={todo} onMove={move} />
       <div className="field">
         <label htmlFor="et">To-do</label>
         <input id="et" className="input" value={title} onChange={(e) => setTitle(e.target.value)} />

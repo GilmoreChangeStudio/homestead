@@ -115,3 +115,41 @@ export function completion(t: Todo, today: string): Partial<Todo> {
   }
   return t.done ? { done: false, doneAt: undefined } : { done: true, doneAt: Date.now() }
 }
+
+/** The lists a to-do can be moved between. */
+export type TodoListName = 'anytime' | 'today' | 'tomorrow' | 'repeats'
+
+export const TODO_LISTS: { id: TodoListName; label: string; emoji: string }[] = [
+  { id: 'anytime', label: 'Anytime', emoji: '🗂️' },
+  { id: 'today', label: 'Today', emoji: '☀️' },
+  { id: 'tomorrow', label: 'Tomorrow', emoji: '🌙' },
+  { id: 'repeats', label: 'Repeats', emoji: '↻' },
+]
+
+/** Which list a to-do is on now (one scheduled later than tomorrow is on none of them). */
+export function listOf(t: Todo, today: string, tomorrow: string): TodoListName | undefined {
+  if (t.repeat) return 'repeats'
+  if (!t.due) return 'anytime'
+  if (t.due <= today) return 'today'
+  if (t.due === tomorrow) return 'tomorrow'
+  return undefined
+}
+
+/**
+ * The change that moves a to-do to another list. Moving into Repeats makes it
+ * repeat (every day unless it already had a schedule), starting today; moving
+ * out of Repeats makes it a one-off again. A done to-do comes back undone.
+ */
+export function moveTo(t: Todo, to: TodoListName, today: string, tomorrow: string): Partial<Todo> {
+  const fresh = { done: false, doneAt: undefined }
+  switch (to) {
+    case 'anytime':
+      return { ...fresh, due: undefined, repeat: undefined }
+    case 'today':
+      return { ...fresh, due: today, repeat: undefined }
+    case 'tomorrow':
+      return { ...fresh, due: tomorrow, repeat: undefined }
+    case 'repeats':
+      return { ...fresh, repeat: t.repeat ?? 'daily', due: t.due && t.due >= today ? t.due : today }
+  }
+}
