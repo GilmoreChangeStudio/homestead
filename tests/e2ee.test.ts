@@ -37,6 +37,13 @@ const env = vi.hoisted(() => {
 })
 
 vi.mock('@netlify/blobs', () => ({ getStore: () => env.store }))
+const pushed = vi.hoisted(() => [] as { endpoint: string; payload: Record<string, unknown> }[])
+vi.mock('web-push', () => ({
+  default: {
+    setVapidDetails: () => undefined,
+    sendNotification: async (sub: { endpoint: string }, body: string) => void pushed.push({ endpoint: sub.endpoint, payload: JSON.parse(body) }),
+  },
+}))
 vi.mock('@netlify/identity', () => ({
   getUser: async () => env.user,
   login: async () => env.user,
@@ -369,7 +376,18 @@ describe('getting back in', () => {
     // Drive the pairing by hand so the two phones can take turns.
     const { crypto } = second.mods
     const kp = await on(second, () => crypto.newKeyPair())
+    // Ana's first phone has notifications on, so it's nudged to open the app.
+    process.env.VAPID_PUBLIC_KEY = 'pub'
+    process.env.VAPID_PRIVATE_KEY = 'priv'
+    const sub = { endpoint: 'https://web.push.apple.com/ana-phone', keys: { p256dh: 'x', auth: 'y' }, addedAt: 1 }
+    env.blobs.set('push/ana', { data: JSON.stringify({ subs: [sub], prefs: {} }), etag: 'p1' })
+    pushed.length = 0
     const { id } = await on(second, ({ sync }) => sync.api<{ id: string }>('/api/family/pair-start', { pub: kp.pub }))
+    delete process.env.VAPID_PUBLIC_KEY
+    delete process.env.VAPID_PRIVATE_KEY
+    expect(pushed).toHaveLength(1)
+    expect(pushed[0].endpoint).toBe(sub.endpoint)
+    expect(pushed[0].payload).toMatchObject({ title: 'Signing in somewhere new?', tag: 'pair' })
     const newPhoneCode = await crypto.pairingCode(kp.pub)
 
     await on(ana, async ({ sync, keys }) => {

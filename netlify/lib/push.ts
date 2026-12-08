@@ -73,6 +73,8 @@ export interface Message {
   title: string
   body: string
   url?: string
+  /** Replaces an earlier notification with the same tag (default: household). */
+  tag?: string
   /** Locked households: sealed notes for the phone to open (see public/sw.js). */
   fid?: string
   notes?: { t: string; kind: string; k: string; e: string }[]

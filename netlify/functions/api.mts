@@ -456,6 +456,8 @@ export default async (req: Request, context: Context) => {
       if (!pub) return fail('That phone’s key doesn’t look right', 400)
       const p: PairRequest = { id: uid(), pub, at: Date.now() }
       await db().setJSON(`pair/${user.id}`, p)
+      // Nudge my other phones: the request only shows once the app is open there.
+      await sendTo(user.id, { title: 'Signing in somewhere new?', body: 'Open The Homestead to approve or deny it.', tag: 'pair' }).catch(() => 0)
       return json({ id: p.id })
     }
 

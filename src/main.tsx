@@ -24,8 +24,16 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'))
 }
 
+// Preview links (deploy-preview-5--myhomestead…) keep their own accounts' keys and data, apart from the real app.
+const testCopy = /--/.test(location.hostname) && location.hostname.endsWith('.netlify.app')
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    {testCopy && (
+      <div className="test-copy" role="note">
+        Test copy. Not your real household. <a href="https://myhomestead.netlify.app/">Go to the real app</a>
+      </div>
+    )}
     <Root>
       <App />
     </Root>

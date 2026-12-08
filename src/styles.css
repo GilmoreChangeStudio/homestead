@@ -1983,3 +1983,19 @@ button.tile:active {
   color: var(--ink);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
+
+/* Preview links: say plainly this isn't the real app. */
+.test-copy {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  padding: calc(6px + env(safe-area-inset-top)) 16px 6px;
+  background: #8a2d1c;
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+}
+.test-copy a {
+  color: #fff;
+  font-weight: 600;
+}
