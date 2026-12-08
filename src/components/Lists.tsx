@@ -75,7 +75,6 @@ function TodoList() {
   const people = useAssignees()
   const [text, setText] = useState('')
   const [bucket, setBucket] = useState<Bucket>('today')
-  const [daily, setDaily] = useState(false)
   const [repeatKind, setRepeatKind] = useState<Repeat>('daily')
   const [forWho, setForWho] = useState<string | undefined>()
   const [picking, setPicking] = useState(false)
@@ -115,11 +114,11 @@ function TodoList() {
     const groups: Record<Bucket, Todo[]> = { anytime: [], today: [], tomorrow: [], later: [], repeats: [] }
     for (const t of all.filter((t) => !t.done)) {
       const b = bucketOf(t, today, tomorrow)
-      // A repeat that's days away lives under Repeats, not Later.
-      if (!(b === 'later' && t.repeat)) groups[b].push(t)
+      // Repeating to-dos live only under Repeats, so moving one there really moves it.
+      if (!t.repeat) groups[b].push(t)
     }
     for (const list of Object.values(groups)) list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.updatedAt - b.updatedAt)
-    // Every repeating to-do, in the order they next come up. They still show on Today when due.
+    // Every repeating to-do, in the order they next come up.
     groups.repeats = all.filter((t) => t.repeat && !t.done).sort((a, b) => (a.due || '').localeCompare(b.due || '') || a.title.localeCompare(b.title))
     const done = all.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
     return { groups, done }
@@ -130,18 +129,19 @@ function TodoList() {
   // The Repeats badge counts what's still to do today, like the other tabs.
   // Repeats has no count: they already count on Today when they're due, and the room is tight.
   const countOf = (b: Bucket) => (b === 'repeats' ? 0 : groups[b].length)
+  // Instead, a dot says something under Repeats is due today and not done yet.
+  const repeatsDue = groups.repeats.filter((t) => !t.due || t.due <= today).length
 
   const add = () => {
     const title = text.trim()
     if (!title) return
-    const repeatDaily = daily && bucket === 'today'
     store.upsert('todos', {
       id: uid(),
       updatedAt: 0,
       title,
       done: false,
       due: bucket === 'today' || bucket === 'repeats' ? today : bucket === 'tomorrow' ? tomorrow : undefined,
-      repeat: bucket === 'repeats' ? repeatKind : repeatDaily ? 'daily' : undefined,
+      repeat: bucket === 'repeats' ? repeatKind : undefined,
       // In "Mine", a new to-do is yours unless you picked someone, so it doesn't vanish.
       assignee: forWho ?? (mine ? access.userId : undefined),
     })
@@ -173,6 +173,7 @@ function TodoList() {
           >
             {BUCKET_LABEL[b]}
             {countOf(b) > 0 && <span className="count">{countOf(b)}</span>}
+            {b === 'repeats' && repeatsDue > 0 && <span className="due-dot" aria-label="Some due today" />}
           </button>
         ))}
       </div>
@@ -212,13 +213,8 @@ function TodoList() {
           ))}
         </div>
       )}
-      {bucket !== 'later' && (bucket === 'today' || canAssign) && (
+      {bucket !== 'later' && canAssign && (
         <div className="pills" style={{ margin: '4px 0 8px' }}>
-          {bucket === 'today' && (
-            <button aria-pressed={daily} onClick={() => setDaily(!daily)} className="small">
-              ↻ Every day
-            </button>
-          )}
           {canAssign && (
             <button aria-pressed={!!forWho} aria-expanded={picking} onClick={() => setPicking(!picking)} className="small">
               👤 {forLabel ? `For ${forLabel === 'Me' ? 'me' : forLabel}` : 'Assign'}
@@ -236,10 +232,10 @@ function TodoList() {
           }}
         />
       )}
-      {bucket === 'today' && daily && (
-        <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
-          Check it off and it comes back tomorrow. Tap any to-do later for weekdays, weekly or monthly.
-        </p>
+      {bucket === 'today' && repeatsDue > 0 && (
+        <button className="textlink repeats-hint" onClick={() => setBucket('repeats')}>
+          ↻ {repeatsDue} repeating {repeatsDue === 1 ? 'to-do' : 'to-dos'} due today →
+        </button>
       )}
       {open.length === 0 && <div className="empty">{mine ? 'Nothing here is assigned to you.' : EMPTY[bucket]}</div>}
       <ul className="rows">
@@ -298,7 +294,7 @@ function RepeatRow({ t, today, onEdit }: { t: Todo; today: string; onEdit: () =>
       <span className="txt" onClick={onEdit} style={{ cursor: 'pointer' }}>
         {t.title}
         {t.ownerOnly && <Lock />}
-        <span className={`sub${next?.late && !doneToday ? ' late' : ''}`}>
+        <span className={`sub${next?.late && !doneToday ? ' late' : !doneToday && next?.text === 'Today' ? ' soon' : ''}`}>
           ↻ {REPEAT_LABELS[t.repeat!]} · {when}
         </span>
       </span>
