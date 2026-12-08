@@ -297,3 +297,34 @@ describe('household activity', async () => {
     expect(activityFrom(mergeHousehold(before, changes), { groceries: { m: g('m', 'Milk') } }, 'a')).toEqual([])
   })
 })
+
+import { listOf, moveTo } from '../src/lib/day'
+
+describe('moving to-dos between lists', () => {
+  const today = '2026-12-08'
+  const tomorrow = '2026-12-09'
+  const base = { id: 'a', updatedAt: 1, title: 'Water plants', done: false }
+  it('Today into Repeats makes it repeat every day, starting today', () => {
+    const p = moveTo({ ...base, due: today }, 'repeats', today, tomorrow)
+    expect(p).toMatchObject({ repeat: 'daily', due: today, done: false })
+    expect(listOf({ ...base, ...p }, today, tomorrow)).toBe('repeats')
+  })
+  it('keeps an existing schedule and a future date when moving into Repeats', () => {
+    expect(moveTo({ ...base, due: '2026-12-20', repeat: 'weekly' }, 'repeats', today, tomorrow)).toMatchObject({ repeat: 'weekly', due: '2026-12-20' })
+    expect(moveTo({ ...base, due: '2026-12-01' }, 'repeats', today, tomorrow).due).toBe(today)
+  })
+  it('out of Repeats is a one-off again', () => {
+    const t = { ...base, due: today, repeat: 'daily' as const }
+    expect(moveTo(t, 'tomorrow', today, tomorrow)).toMatchObject({ due: tomorrow, repeat: undefined })
+    expect(moveTo(t, 'anytime', today, tomorrow)).toMatchObject({ due: undefined, repeat: undefined })
+  })
+  it('a done to-do comes back undone', () => {
+    expect(moveTo({ ...base, done: true, doneAt: 5 }, 'today', today, tomorrow)).toMatchObject({ done: false, doneAt: undefined, due: today })
+  })
+  it('knows which list a to-do is on', () => {
+    expect(listOf(base, today, tomorrow)).toBe('anytime')
+    expect(listOf({ ...base, due: '2026-12-01' }, today, tomorrow)).toBe('today')
+    expect(listOf({ ...base, due: tomorrow }, today, tomorrow)).toBe('tomorrow')
+    expect(listOf({ ...base, due: '2026-12-25' }, today, tomorrow)).toBeUndefined()
+  })
+})

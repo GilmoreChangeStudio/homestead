@@ -2006,3 +2006,68 @@ button.tile:active {
   color: #fff;
   font-weight: 600;
 }
+
+/* Move a to-do to another list */
+.move-to {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.move-to button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px;
+  padding: 10px 4px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.move-to .move-emoji {
+  font-size: 20px;
+  line-height: 1;
+}
+.move-to button[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--surface-2);
+  color: var(--muted);
+  opacity: 1;
+}
+.move-to button[aria-pressed='true']::after {
+  content: 'Here now';
+  font-size: 11px;
+  font-weight: 600;
+}
+.undo-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(96px + var(--safe-b));
+  width: min(480px, calc(100% - 32px));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 0 10px 30px rgba(40, 25, 10, 0.25);
+  z-index: 40;
+  font-weight: 650;
+  font-size: 14px;
+}
+.undo-bar span {
+  flex: 1;
+}
+.undo-bar .link {
+  background: none;
+  border: 0;
+  padding: 4px 2px;
+  font: inherit;
+  color: var(--paper);
+  text-decoration: underline;
+  font-weight: 800;
+}
