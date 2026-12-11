@@ -51,6 +51,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          # Keep Gradle downloads between runs, so a busy Maven Central (HTTP 429) doesn't fail the build.
+          cache: gradle
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
