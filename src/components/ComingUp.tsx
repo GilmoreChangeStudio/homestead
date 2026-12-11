@@ -5,6 +5,7 @@ import { store, uid, useStore } from '../lib/store'
 import type { EventKind, HomeEvent } from '../shared/model'
 import { PrivateSwitch } from './Lists'
 import { Lock, Sheet, Switch, todayStr } from './ui'
+import { CalendarsSheet, CalEventSheet } from './Calendars'
 
 /** The Today card: the next couple of weeks, at a glance. */
 export function ComingUpCard({ emptyPrompt = false }: { emptyPrompt?: boolean }) {
@@ -45,7 +46,11 @@ export function ComingUpCard({ emptyPrompt = false }: { emptyPrompt?: boolean })
         </button>
       )}
       {all && <AllSheet onClose={() => setAll(false)} />}
-      {editing && <EventEditor event={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && editing !== 'new' && editing.cal ? (
+        <CalEventSheet event={editing} onClose={() => setEditing(null)} />
+      ) : (
+        editing && <EventEditor event={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+      )}
     </section>
   )
 }
@@ -63,7 +68,7 @@ function EventRows({ items, today, onEdit }: { items: HomeEvent[]; today: string
               <span>{day}</span>
             </span>
             <span className="txt">
-              <span aria-hidden>{kindEmoji(e.kind)} </span>
+              <span aria-hidden>{e.cal ? '📅' : kindEmoji(e.kind)} </span>
               {e.title}
               {e.ownerOnly && <Lock />}
               <span className={`sub${when.soon ? ' soon' : ''}`}>{when.text}</span>
@@ -141,6 +146,7 @@ function AllSheet({ onClose }: { onClose: () => void }) {
   const items = useMemo(() => allAhead(map, today), [map, today])
   const [editing, setEditing] = useState<HomeEvent | 'new' | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [calendars, setCalendars] = useState(false)
   const shown = selected ? onDay(items, selected) : items
   // Group by month so a long list stays readable.
   const groups = useMemo(() => {
@@ -151,6 +157,8 @@ function AllSheet({ onClose }: { onClose: () => void }) {
     }
     return [...g.entries()]
   }, [shown])
+  if (calendars) return <CalendarsSheet onClose={() => setCalendars(false)} />
+  if (editing && editing !== 'new' && editing.cal) return <CalEventSheet event={editing} onClose={() => setEditing(null)} />
   if (editing) return <EventEditor event={editing === 'new' ? null : editing} initialDate={selected ?? undefined} onClose={() => setEditing(null)} />
   const selectedLabel = selected && new Date(`${selected}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
   return (
@@ -176,6 +184,13 @@ function AllSheet({ onClose }: { onClose: () => void }) {
           <EventRows items={list} today={today} onEdit={access.manage ? setEditing : undefined} />
         </div>
       ))}
+      {access.manage && access.inFamily && (
+        <div style={{ textAlign: 'center', margin: '12px 0 4px' }}>
+          <button className="textlink" onClick={() => setCalendars(true)}>
+            📅 Bring in your Google or Outlook calendar
+          </button>
+        </div>
+      )}
     </Sheet>
   )
 }

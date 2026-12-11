@@ -4,6 +4,7 @@ import App from './App'
 import { Root } from './components/Account'
 import { PENDING_JOIN } from './components/Household'
 import { initAuth, PENDING_JOIN_KEY, startSyncLoop } from './lib/sync'
+import { finishConnect } from './lib/calendars'
 import './styles.css'
 
 // Invite links look like /?join=ABCD2345. Remember the code, then tidy the URL.
@@ -17,6 +18,9 @@ if (join) {
   history.replaceState(null, '', location.pathname)
 }
 
+// Back from Google or Microsoft's sign-in page (a calendar being connected). This must run before
+// initAuth: it clears Google's pass from the address first, so Netlify's sign-in never sees it.
+void finishConnect()
 void initAuth()
 startSyncLoop()
 

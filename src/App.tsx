@@ -13,6 +13,8 @@ import { useAccess } from './lib/access'
 import { usePullToRefresh } from './lib/refresh'
 import { initKeys, useKeys } from './lib/keys'
 import { KeysGate, PairApproveSheet, ShareKeysSheet } from './components/Keys'
+import { useCalendarSync } from './components/Calendars'
+import { OPEN_AFTER_CONNECT } from './lib/calendars'
 
 type Tab = 'today' | 'lists' | 'notes' | 'home'
 
@@ -50,6 +52,12 @@ export default function App() {
   useEffect(() => {
     if (user && family && !onboarded) store.set({ onboarded: true })
   }, [user, family, onboarded])
+
+  // Coming back from connecting a calendar lands on Household, with the calendars open.
+  useCalendarSync()
+  useEffect(() => {
+    if (sessionStorage.getItem(OPEN_AFTER_CONNECT)) go('home')
+  }, [go])
 
   // Invite links land on the Household tab.
   useEffect(() => {
