@@ -179,9 +179,60 @@ async function closeFamily(doc: FamilyDoc) {
   await db().delete(`families/${doc.id}`)
 }
 
-export default async (req: Request, context: Context) => {
-  if (req.method !== 'POST') return fail('Method not allowed', 405)
+/**
+ * The iPhone and Android apps run at their own addresses (capacitor://localhost,
+ * https://localhost), so the browser inside them asks before each call. Only
+ * these exact app addresses are let in; any other site still can't call the API.
+ */
+const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost'])
+const CORS_HEADERS = {
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'authorization, content-type, x-homestead-client',
+  'access-control-max-age': '86400',
+  vary: 'origin',
+}
+
+function withCors(req: Request, res: Response): Response {
+  const origin = req.headers.get('origin')
+  if (!origin || !APP_ORIGINS.has(origin)) return res
+  const out = new Response(res.body, res)
+  for (const [k, v] of Object.entries(CORS_HEADERS)) out.headers.set(k, v)
+  out.headers.set('access-control-allow-origin', origin)
+  return out
+}
+
+/**
+ * Who is calling. A browser on the site sends its login as a cookie, which
+ * Netlify reads for us. The apps send it as "Authorization: Bearer"; if Netlify
+ * hasn't already read that, ask Identity itself whether the token is good.
+ */
+type CallUser = { id: string; email?: string; name?: string }
+async function callerOf(req: Request, context: Context): Promise<CallUser | null> {
   const user = await getUser()
+  if (user) return user
+  const token = /^Bearer ([A-Za-z0-9._-]{20,4096})$/.exec(req.headers.get('authorization') ?? '')?.[1]
+  if (!token) return null
+  try {
+    const site = context.site?.url || process.env.URL || new URL(req.url).origin
+    const res = await fetch(new URL('/.netlify/identity/user', site), { headers: { authorization: `Bearer ${token}` } })
+    if (!res.ok) return null
+    const u = (await res.json()) as { id?: string; email?: string; user_metadata?: { full_name?: string; name?: string } }
+    if (typeof u.id !== 'string' || !u.id) return null
+    const name = u.user_metadata?.full_name ?? u.user_metadata?.name
+    return { id: u.id, email: u.email, name: typeof name === 'string' ? name : undefined }
+  } catch {
+    return null
+  }
+}
+
+export default async (req: Request, context: Context) => {
+  if (req.method === 'OPTIONS') return withCors(req, new Response(null, { status: 204 }))
+  return withCors(req, await handle(req, context))
+}
+
+async function handle(req: Request, context: Context): Promise<Response> {
+  if (req.method !== 'POST') return fail('Method not allowed', 405)
+  const user = await callerOf(req, context)
   if (!user) return fail('Please sign in', 401)
 
   let body: Record<string, unknown> = {}

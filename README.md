@@ -23,3 +23,25 @@ npm run build
 1. Connect this repo to a Netlify project (build command and publish dir come from `netlify.toml`).
 2. In the Netlify project, open **Identity** and click **Enable Identity**. Leave registration **Open**. Email confirmation is on by default, which is recommended.
 3. Push to `main` to deploy.
+
+## iPhone and Android apps (Capacitor)
+
+The store apps are this same web app bundled inside a native shell (`ios/`, `android/`, `capacitor.config.ts`). They talk to the live server, https://myhomestead.netlify.app, so they use your real household (set `VITE_SERVER_ORIGIN` at build time to point a build somewhere else).
+
+What's different inside the app (`src/lib/native.ts`):
+
+- Server calls name the server in full and send the login as `Authorization: Bearer`; they go through the phone's own networking (`CapacitorHttp`). The API also allows the app addresses `capacitor://localhost` and `https://localhost` (CORS) as a fallback.
+- `@netlify/identity` is pointed at the server by a small build step in `vite.config.ts` (the build fails if a library update moves the line it changes).
+- Identity's login cookies are kept in the app's local storage, since the app's own address has no cookies.
+- Invite links use the site's address. Links that open the app are loaded inside it (`appUrlOpen`); they need Universal Links / App Links switched on once the Apple and Google accounts exist.
+- No service worker; notifications in the app come in the next step.
+
+Requires Node 24+, Xcode 27+ (Capacitor 9), Android Studio 2026.1+.
+
+```
+npm install
+npm run app:ios       # builds, copies into ios/, opens Xcode. Pick your iPhone, press Run.
+npm run app:android   # same for Android Studio
+```
+
+Icons and launch screens come from `assets/` (`npx @capacitor/assets generate`, then put back `public/icon.svg` and `public/manifest.webmanifest`, which that tool rewrites). GitHub Actions (`.github/workflows/native-build.yml`) compiles both apps on every pull request.

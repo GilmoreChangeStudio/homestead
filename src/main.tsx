@@ -4,7 +4,11 @@ import App from './App'
 import { Root } from './components/Account'
 import { PENDING_JOIN } from './components/Household'
 import { initAuth, PENDING_JOIN_KEY, startSyncLoop } from './lib/sync'
+import { isNative, setUpNative } from './lib/native'
 import './styles.css'
+
+// In the iPhone/Android app: cookies, server address and opened links. Must run before Identity starts.
+setUpNative()
 
 // Invite links look like /?join=ABCD2345. Remember the code, then tidy the URL.
 const params = new URLSearchParams(location.search)
@@ -20,7 +24,8 @@ if (join) {
 void initAuth()
 startSyncLoop()
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// The apps get notifications natively (not from a service worker) and update through the store.
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative()) {
   window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'))
 }
 

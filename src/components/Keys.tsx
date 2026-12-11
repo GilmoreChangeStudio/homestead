@@ -18,6 +18,7 @@ import { lockHousehold, replaceAccountKey, signOut, syncNow } from '../lib/sync'
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
 import { Sheet } from './ui'
+import { canShareSheet, shareSheet } from '../lib/native'
 
 // Screens for end-to-end encryption, in plain words: making the recovery code,
 // letting a new phone in, sharing keys with family, and locking a household.
@@ -134,7 +135,7 @@ function ConfirmCode({ code }: { code: string }) {
   const last = normalizeRecovery(code).slice(-4)
   const ok = normalizeRecovery(typed) === last
   const text = `The Homestead recovery code\n\n${code}\n\nKeep this somewhere safe. It's the spare key to your household's lists. Nobody can reset it for you.\n`
-  const canShare = typeof navigator.share === 'function'
+  const canShare = canShareSheet()
 
   return (
     <>
@@ -161,7 +162,7 @@ function ConfirmCode({ code }: { code: string }) {
             {copied ? 'Copied' : 'Copy'}
           </button>
           {canShare && (
-            <button className="btn small ghost" onClick={() => void navigator.share({ title: 'The Homestead recovery code', text }).catch(() => undefined)}>
+            <button className="btn small ghost" onClick={() => void shareSheet({ title: 'The Homestead recovery code', text })}>
               Save to…
             </button>
           )}

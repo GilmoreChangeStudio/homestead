@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { defaultPrefs, type NotifyPrefs } from '../shared/activity'
+import { isNative } from './native'
 import { api } from './sync'
 
 // Phone notifications when someone else in the household changes something.
@@ -11,6 +12,8 @@ const standalone = () => matchMedia('(display-mode: standalone)').matches || (na
 
 export function pushSupport(): PushSupport {
   if (typeof window === 'undefined') return 'unsupported'
+  // The iPhone/Android apps get native notifications (coming in the next step), not web push.
+  if (isNative()) return 'unsupported'
   const capable = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
   // iPhone and iPad only allow notifications for apps added to the Home Screen.
   if (isIOS() && !standalone()) return 'install-first'
