@@ -30,7 +30,7 @@ import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
 import { Sheet } from './ui'
 import { LockCard, LostPhoneSheet, memberKeyNote } from './Keys'
-import { shareSheet, siteOrigin } from '../lib/native'
+import { isNative, shareSheet, siteOrigin } from '../lib/native'
 
 export const PENDING_JOIN = 'hs:join'
 
@@ -408,6 +408,11 @@ function Members() {
           </button>
         )}
       </div>
+      {isNative() && (
+        <p className="muted" style={{ fontSize: 13, margin: '10px 0 0' }}>
+          You’re in the Homestead app, not the website.
+        </p>
+      )}
       {lostPhone && <LostPhoneSheet onClose={() => setLostPhone(false)} />}
       {inviting && <InviteSheet onClose={() => setInviting(false)} />}
       {renaming && <RenameSheet onClose={() => setRenaming(false)} />}

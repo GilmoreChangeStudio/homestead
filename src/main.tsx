@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { Root } from './components/Account'
 import { PENDING_JOIN } from './components/Household'
-import { initAuth, PENDING_JOIN_KEY, startSyncLoop } from './lib/sync'
+import { initAuth, PENDING_JOIN_KEY, startSyncLoop, syncNow } from './lib/sync'
+import { onNotificationTap } from './lib/nativePush'
 import { isNative, setUpNative } from './lib/native'
 import './styles.css'
 
@@ -23,6 +24,7 @@ if (join) {
 
 void initAuth()
 startSyncLoop()
+void onNotificationTap(() => void syncNow({ full: false }))
 
 // The apps get notifications natively (not from a service worker) and update through the store.
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative()) {

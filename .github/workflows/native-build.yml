@@ -28,6 +28,10 @@ jobs:
           xcode-version: latest-stable
       - run: xcodebuild -version
       - run: npm ci
+      - name: Notification words on iPhone match the web app
+        run: |
+          swiftc ios/App/NotificationService/NoteOpener.swift tests/swift/main.swift -o "$RUNNER_TEMP/notecheck"
+          "$RUNNER_TEMP/notecheck" tests/fixtures/sealed-notes.json
       - run: npm run build
       - run: npx cap sync ios
       - name: Build for the iPhone simulator
