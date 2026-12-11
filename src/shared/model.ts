@@ -62,6 +62,8 @@ export interface HomeEvent extends Base {
   endDate?: string // last day, for trips and other multi-day things
   time?: string // "HH:MM"
   forHelpers?: boolean // helpers who can see "Coming up" will see it
+  /** Brought in from someone's connected calendar (read-only here). Sealed with the rest of the item. */
+  cal?: { p: 'google' | 'microsoft'; by: string }
 }
 
 export type AgeGroup = 'baby' | 'little' | 'kid' | 'teen'

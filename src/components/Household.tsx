@@ -30,6 +30,7 @@ import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
 import { Sheet } from './ui'
 import { LockCard, LostPhoneSheet, memberKeyNote } from './Keys'
+import { CalendarsCard } from './Calendars'
 
 export const PENDING_JOIN = 'hs:join'
 
@@ -48,6 +49,7 @@ export function Household({ focus }: { focus?: string }) {
 
       <Sharing />
       <NotificationsCard />
+      <CalendarsCard />
 
       {access.outfits && (
       <section className="card">

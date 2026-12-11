@@ -2089,3 +2089,16 @@ button.tile:active {
   color: var(--muted);
   text-align: left;
 }
+
+/* Connected calendars */
+.cal-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  flex: none;
+}
+.cal-conn {
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+  padding-top: 12px;
+  margin-top: 4px;
+}

@@ -41,6 +41,13 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
           They can show item names on your lock screen. You choose which kinds you get, per phone.
         </p>
 
+        <h4>Connected calendars</h4>
+        <p>
+          Only if you connect one. Your phone signs in to Google or Microsoft itself and reads event titles, dates and times for the
+          next 60 days. The sign-in stays on your phone, and events are locked before they’re shared, so we can’t see them. It’s
+          read-only and never changes your calendar.
+        </p>
+
         <h4>What we never do</h4>
         <p>No ads, no tracking scripts, and we never sell or rent your information.</p>
 

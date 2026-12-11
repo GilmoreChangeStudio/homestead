@@ -1,7 +1,8 @@
 import * as identity from '@netlify/identity'
 import { forgetSignIn, keepSignedIn, rememberEmail, restoreSignIn } from './session'
 import { useSyncExternalStore } from 'react'
-import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
+import type { FamilyDoc, HelperSection, HomeEvent, HouseholdData, Role } from '../shared/model'
+import { forgetCalendars } from './calendars'
 import type { KeyView, Wrap } from '../shared/envelope'
 import { store, uid, useStore, type FamilyMeta } from './store'
 import { api } from './api'
@@ -186,6 +187,7 @@ export async function signOut(opts: { force?: boolean } = {}): Promise<{ unsaved
     if (unsaved) return { unsaved }
   }
   forgetSignIn()
+  forgetCalendars()
   await identity.logout()
   setAuth({ user: null })
   await forgetKeys()
@@ -342,6 +344,8 @@ async function sealNotes(fam: FamilyMeta, sent: Partial<HouseholdData>, ring: Ri
   for (const e of activityFrom(store.before(), sent, me)) {
     const item = (sent[e.c] as Record<string, Base> | undefined)?.[e.id]
     if (!item || item.ownerOnly) continue
+    // Calendar events come in by the dozen and aren't news: no notification for them.
+    if (e.c === 'events' && (item as HomeEvent).cal) continue
     const name = itemName(e, item, store.get().meals, today)
     if (!name) continue
     const k = `${keyNameFor(e.c, item)}.${ring.epoch}`
@@ -554,6 +558,7 @@ export async function removeMember(userId: string) {
 export async function deleteAccount() {
   await api('/api/family/delete-account', {})
   forgetSignIn()
+  forgetCalendars()
   await identity.logout().catch(() => undefined)
   setAuth({ user: null })
   await forgetKeys()
@@ -567,6 +572,7 @@ export async function deleteAccount() {
 
 export async function leaveFamily() {
   await api('/api/family/leave', {})
+  forgetCalendars()
   store.reset()
   store.set({ onboarded: true })
 }
