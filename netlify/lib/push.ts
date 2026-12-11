@@ -1,5 +1,6 @@
 import webpush from 'web-push'
 import { db } from './db.ts'
+import { apnsReady, gone, sendApns, wrongServer, type ApnsEnv } from './apns.ts'
 import { defaultPrefs, NOTIFY_TYPES, type ActivityEntry, type NotifyPrefs } from '../../src/shared/activity.ts'
 
 // Push notifications: each person's phones and choices are kept in Blobs under
@@ -13,10 +14,22 @@ export interface Sub {
   keys: { p256dh: string; auth: string }
   addedAt: number
 }
+/** An iPhone running the app, reached through Apple (see apns.ts). */
+export interface Device {
+  platform: 'ios'
+  token: string
+  /** Which Apple server knows it: Xcode test builds use the sandbox. Learned on first send. */
+  env?: ApnsEnv
+  addedAt: number
+}
 export interface PushRecord {
   subs: Sub[]
+  devices?: Device[]
   prefs: NotifyPrefs
 }
+
+/** Does this person have notifications on anywhere (browser or app)? */
+export const hasDevices = (rec: PushRecord) => rec.subs.length > 0 || (rec.devices?.length ?? 0) > 0
 export interface Pending {
   entries: ActivityEntry[]
   firstAt: number
@@ -27,7 +40,7 @@ export const pushKey = (userId: string) => `push/${userId}`
 
 export async function getPush(userId: string): Promise<PushRecord> {
   const rec = (await db().get(pushKey(userId), { type: 'json' })) as PushRecord | null
-  return { subs: rec?.subs ?? [], prefs: { ...defaultPrefs(), ...(rec?.prefs ?? {}) } }
+  return { subs: rec?.subs ?? [], devices: rec?.devices ?? [], prefs: { ...defaultPrefs(), ...(rec?.prefs ?? {}) } }
 }
 
 export const savePush = (userId: string, rec: PushRecord) => db().setJSON(pushKey(userId), rec)
@@ -83,13 +96,14 @@ export interface Message {
 
 /** Send to every phone this person turned notifications on for. Drops phones that have gone away. */
 export async function sendTo(userId: string, msg: Message, only?: string) {
-  if (!vapidReady()) return 0
   const rec = await getPush(userId)
-  const targets = only ? rec.subs.filter((s) => s.endpoint === only) : rec.subs
+  const subs = vapidReady() ? (only ? rec.subs.filter((s) => s.endpoint === only) : rec.subs) : []
+  const devices = apnsReady() ? (only ? (rec.devices ?? []).filter((d) => d.token === only) : (rec.devices ?? [])) : []
   const dead = new Set<string>()
+  const learned = new Map<string, ApnsEnv>()
   let sent = 0
-  await Promise.all(
-    targets.map(async (s) => {
+  await Promise.all([
+    ...subs.map(async (s) => {
       try {
         await webpush.sendNotification(s, JSON.stringify({ ...msg, url: msg.url ?? '/' }), { TTL: 6 * 3600, urgency: 'normal', topic: 'household' })
         sent++
@@ -98,11 +112,57 @@ export async function sendTo(userId: string, msg: Message, only?: string) {
         if (code === 404 || code === 410) dead.add(s.endpoint)
       }
     }),
-  )
-  if (dead.size) {
+    (async () => {
+      if (!devices.length) return
+      sent += await sendToDevices(devices, msg, dead, learned)
+    })(),
+  ])
+  if (dead.size || learned.size) {
     const fresh = await getPush(userId)
-    await savePush(userId, { ...fresh, subs: fresh.subs.filter((s) => !dead.has(s.endpoint)) })
+    await savePush(userId, {
+      ...fresh,
+      subs: fresh.subs.filter((s) => !dead.has(s.endpoint)),
+      devices: (fresh.devices ?? []).filter((d) => !dead.has(d.token)).map((d) => (learned.has(d.token) ? { ...d, env: learned.get(d.token) } : d)),
+    })
   }
+  return sent
+}
+
+/**
+ * The iPhone app. A device's Apple server is learned the first time: try the
+ * real one, and if Apple says the address belongs to the test server (a build
+ * from Xcode), use that one from then on.
+ */
+async function sendToDevices(devices: Device[], msg: Message, dead: Set<string>, learned: Map<string, ApnsEnv>) {
+  const { title, body, tag, ...rest } = msg
+  const alert = { title, body, collapseId: tag || 'household', data: { ...rest, url: msg.url ?? '/' } }
+  let sent = 0
+  const tally = (results: Map<string, { status: number; reason?: string }>, env: ApnsEnv, retry: string[]) => {
+    for (const [token, r] of results) {
+      if (r.status === 200) {
+        sent++
+        learned.set(token, env)
+      } else if (gone(r)) dead.add(token)
+      else if (wrongServer(r)) retry.push(token)
+    }
+  }
+  const prod = devices.filter((d) => d.env !== 'sandbox').map((d) => d.token)
+  const sandbox = devices.filter((d) => d.env === 'sandbox').map((d) => d.token)
+  const toSandbox: string[] = []
+  const toProd: string[] = []
+  const [a, b] = await Promise.all([sendApns('production', prod, alert), sendApns('sandbox', sandbox, alert)])
+  tally(a, 'production', toSandbox)
+  tally(b, 'sandbox', toProd)
+  const known = new Map(devices.map((d) => [d.token, d.env]))
+  // Only try the other server for addresses we haven't placed yet, so a bad address is dropped, not bounced forever.
+  const retrySandbox = toSandbox.filter((t) => !known.get(t))
+  const retryProd = toProd.filter((t) => !known.get(t))
+  for (const t of [...toSandbox, ...toProd]) if (known.get(t)) dead.add(t)
+  const [c, d] = await Promise.all([sendApns('sandbox', retrySandbox, alert), sendApns('production', retryProd, alert)])
+  const stillWrong: string[] = []
+  tally(c, 'sandbox', stillWrong)
+  tally(d, 'production', stillWrong)
+  for (const t of stillWrong) dead.add(t)
   return sent
 }
 

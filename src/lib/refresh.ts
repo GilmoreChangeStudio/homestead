@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { isNative } from './native'
 import { syncNow } from './sync'
 
 export const REFRESH_EVENT = 'hs:refresh'
 
 /** Is a newer version of the app deployed? Compares the page's script with the live page's. */
 async function newVersionAvailable(): Promise<boolean> {
+  // The iPhone/Android apps update through the store, not by reloading.
+  if (isNative()) return false
   try {
     const html = await (await fetch('/', { cache: 'no-store' })).text()
     const live = html.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/)?.[1]

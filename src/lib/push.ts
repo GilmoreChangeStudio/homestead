@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { defaultPrefs, type NotifyPrefs } from '../shared/activity'
+import { isNative } from './native'
+import { forgetDevice, nativePermission, nativePushHere, registerDevice, savedDeviceToken } from './nativePush'
 import { api } from './sync'
 
 // Phone notifications when someone else in the household changes something.
@@ -11,6 +13,8 @@ const standalone = () => matchMedia('(display-mode: standalone)').matches || (na
 
 export function pushSupport(): PushSupport {
   if (typeof window === 'undefined') return 'unsupported'
+  // The iPhone app gets notifications from Apple, not web push. Android waits for Google Play.
+  if (isNative()) return nativePushHere() ? (nativeBlocked ? 'blocked' : 'ok') : 'unsupported'
   const capable = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
   // iPhone and iPad only allow notifications for apps added to the Home Screen.
   if (isIOS() && !standalone()) return 'install-first'
@@ -26,6 +30,8 @@ interface PushState {
   busy: boolean
   error?: string
 }
+
+let nativeBlocked = false
 
 let state: PushState = { loaded: false, on: false, prefs: defaultPrefs(), busy: false }
 const listeners = new Set<() => void>()
@@ -51,6 +57,14 @@ export function loadPush(force = false) {
   if (loading && !force) return loading
   loading = (async () => {
     try {
+      if (nativePushHere()) {
+        const permission = await nativePermission()
+        nativeBlocked = permission === 'denied'
+        const token = savedDeviceToken()
+        const r = await api<{ prefs: NotifyPrefs; thisDevice: boolean }>('/api/family/push-status', { deviceToken: token ?? undefined })
+        set({ loaded: true, prefs: r.prefs, on: !!token && r.thisDevice && permission === 'granted' })
+        return
+      }
       const sub = await currentSub()
       const r = await api<{ prefs: NotifyPrefs; thisDevice: boolean }>('/api/family/push-status', { endpoint: sub?.endpoint })
       set({ loaded: true, prefs: r.prefs, on: !!sub && r.thisDevice && Notification.permission === 'granted' })
@@ -67,9 +81,22 @@ const b64ToBytes = (b64: string) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0))
 }
 
+async function enableNative(): Promise<boolean> {
+  const token = await registerDevice()
+  if (!token) {
+    nativeBlocked = (await nativePermission()) === 'denied'
+    set({ busy: false, error: nativeBlocked ? 'blocked' : undefined })
+    return false
+  }
+  const r = await api<{ prefs: NotifyPrefs }>('/api/family/push-subscribe', { device: { platform: 'ios', token }, prefs: state.prefs })
+  set({ on: true, prefs: r.prefs, busy: false })
+  return true
+}
+
 export async function enablePush(): Promise<boolean> {
   set({ busy: true, error: undefined })
   try {
+    if (nativePushHere()) return await enableNative()
     const permission = await Notification.requestPermission()
     if (permission !== 'granted') {
       set({ busy: false, error: permission === 'denied' ? 'blocked' : undefined })
@@ -93,6 +120,13 @@ export async function enablePush(): Promise<boolean> {
 export async function disablePush() {
   set({ busy: true, error: undefined })
   try {
+    if (nativePushHere()) {
+      const token = savedDeviceToken()
+      if (token) await api('/api/family/push-unsubscribe', { deviceToken: token })
+      forgetDevice()
+      set({ on: false, busy: false })
+      return
+    }
     const sub = await currentSub()
     if (sub) {
       await api('/api/family/push-unsubscribe', { endpoint: sub.endpoint })

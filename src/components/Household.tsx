@@ -30,6 +30,7 @@ import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
 import { Sheet } from './ui'
 import { LockCard, LostPhoneSheet, memberKeyNote } from './Keys'
+import { isNative, shareSheet, siteOrigin } from '../lib/native'
 
 export const PENDING_JOIN = 'hs:join'
 
@@ -407,6 +408,11 @@ function Members() {
           </button>
         )}
       </div>
+      {isNative() && (
+        <p className="muted" style={{ fontSize: 13, margin: '10px 0 0' }}>
+          You’re in the Homestead app, not the website.
+        </p>
+      )}
       {lostPhone && <LostPhoneSheet onClose={() => setLostPhone(false)} />}
       {inviting && <InviteSheet onClose={() => setInviting(false)} />}
       {renaming && <RenameSheet onClose={() => setRenaming(false)} />}
@@ -525,7 +531,7 @@ function InviteSheet({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   // For a locked household the part after # carries the keys. Browsers never send it to the server.
-  const link = invite ? `${location.origin}/?join=${invite.code}${invite.key ? `#k=${invite.key}` : ''}` : ''
+  const link = invite ? `${siteOrigin()}/?join=${invite.code}${invite.key ? `#k=${invite.key}` : ''}` : ''
 
   const make = async () => {
     setErr(null)
@@ -540,14 +546,7 @@ function InviteSheet({ onClose }: { onClose: () => void }) {
       role === 'helper'
         ? `Here’s an invite to see a few things from our household on The Homestead: ${link}`
         : `Join our household on The Homestead so we share the same lists: ${link}`
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'The Homestead', text, url: link })
-        return
-      } catch {
-        /* cancelled */
-      }
-    }
+    if (await shareSheet({ title: 'The Homestead', text, url: link })) return
     await navigator.clipboard?.writeText(link)
     setCopied(true)
   }

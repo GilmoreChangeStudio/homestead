@@ -5,6 +5,7 @@ import { useStore } from '../lib/store'
 import { useAuth } from '../lib/sync'
 import { disablePush, enablePush, pushSupport, setPref, usePush } from '../lib/push'
 import { Switch, todayStr } from './ui'
+import { isNative } from '../lib/native'
 
 // "Since you last looked" on Today, and the notification settings in Household.
 
@@ -152,7 +153,13 @@ export function NotificationsCard() {
           On iPhone and iPad, notifications work once The Homestead is on your Home Screen. In Safari, tap Share, then Add to Home Screen, and open it from there.
         </p>
       )}
-      {support === 'unsupported' && <p className="muted" style={{ marginTop: 0 }}>This browser can’t show notifications. “Since you last looked” on Today will still catch you up.</p>}
+      {support === 'unsupported' && (
+        <p className="muted" style={{ marginTop: 0 }}>
+          {isNative()
+            ? 'Notifications in the app are coming soon. “Since you last looked” on Today catches you up meanwhile.'
+            : 'This browser can’t show notifications. “Since you last looked” on Today will still catch you up.'}
+        </p>
+      )}
       {(support === 'blocked' || push.error === 'blocked') && (
         <p className="muted" style={{ marginTop: 0 }}>
           Notifications are blocked for this app. You can allow them in your phone’s settings, then come back here.
