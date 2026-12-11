@@ -33,7 +33,7 @@ What's different inside the app (`src/lib/native.ts`):
 - Server calls name the server in full and send the login as `Authorization: Bearer`; they go through the phone's own networking (`CapacitorHttp`). The API also allows the app addresses `capacitor://localhost` and `https://localhost` (CORS) as a fallback.
 - `@netlify/identity` is pointed at the server by a small build step in `vite.config.ts` (the build fails if a library update moves the line it changes).
 - Identity's login cookies are kept in the app's local storage, since the app's own address has no cookies.
-- Invite links use the site's address. Links that open the app are loaded inside it (`appUrlOpen`); they need Universal Links / App Links switched on once the Apple and Google accounts exist.
+- Invite links use the site's address. On iPhone, invite / password-reset / confirm-email links open the app (Universal Links: `ios/App/App/App.entitlements` + `public/.well-known/apple-app-site-association`, Team ID 6T5D527N6C) and load inside it (`appUrlOpen`). Android App Links wait for the Play signing key.
 - No service worker; notifications in the app come in the next step.
 
 Requires Node 24+, Xcode 27+ (Capacitor 9), Android Studio 2026.1+.
