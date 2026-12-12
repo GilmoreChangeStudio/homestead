@@ -17,7 +17,7 @@ import {
 } from '../../src/shared/model.ts'
 import { allowedChanges, canManage, roleOf, viewFor } from '../../src/shared/access.ts'
 import { activityFrom, type ActivityEntry } from '../../src/shared/activity.ts'
-import { cleanPrefs, cleanSub, getPush, pushKey, recordActivity, savePush, sendTo, type Device } from '../lib/push.ts'
+import { cleanPrefs, cleanSub, getPush, lastDeviceFailure, pushKey, recordActivity, savePush, sendTo, type Device } from '../lib/push.ts'
 import { apnsReady, cleanDeviceToken } from '../lib/apns.ts'
 import { cleanWrap, keyNamesFor, keyViewFor, sanitizeSealed, scopeOf, usesOldKeys, type Wrap } from '../../src/shared/envelope.ts'
 import { db } from '../lib/db.ts'
@@ -456,7 +456,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
         if (!sent) {
           const now = await getPush(user.id)
           await savePush(user.id, { ...now, devices: (now.devices ?? []).filter((d) => d.token !== token) })
-          return fail('Apple couldn’t reach this phone. Try again in a minute.', 502)
+          return fail(`Apple couldn’t reach this phone. Try again in a minute.${lastDeviceFailure ? ` (Apple said: ${lastDeviceFailure})` : ''}`, 502)
         }
         return json({ prefs, thisDevice: true })
       }

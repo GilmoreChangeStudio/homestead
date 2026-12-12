@@ -19,10 +19,11 @@ const HOSTS: Record<ApnsEnv, string> = {
   sandbox: 'https://api.sandbox.push.apple.com',
 }
 
-const teamId = () => process.env.APNS_TEAM_ID || '6T5D527N6C'
-const bundleId = () => process.env.APNS_BUNDLE_ID || 'com.gilmorechangestudio.homestead'
+const teamId = () => (process.env.APNS_TEAM_ID || '6T5D527N6C').trim()
+const keyId = () => (process.env.APNS_KEY_ID || '').trim()
+const bundleId = () => (process.env.APNS_BUNDLE_ID || 'com.gilmorechangestudio.homestead').trim()
 
-export const apnsReady = () => !!process.env.APNS_KEY_ID && !!process.env.APNS_KEY
+export const apnsReady = () => !!keyId() && !!process.env.APNS_KEY?.trim()
 
 let key: KeyObject | null = null
 let jwt: { token: string; at: number } | null = null
@@ -42,7 +43,7 @@ const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url')
 /** Apple's sign-in token for sending, made with our key. Reused for up to 50 minutes, as Apple asks. */
 export function providerToken(now = Date.now()): string {
   if (jwt && now - jwt.at < 50 * 60_000) return jwt.token
-  const header = b64url(JSON.stringify({ alg: 'ES256', kid: process.env.APNS_KEY_ID }))
+  const header = b64url(JSON.stringify({ alg: 'ES256', kid: keyId() }))
   const claims = b64url(JSON.stringify({ iss: teamId(), iat: Math.floor(now / 1000) }))
   const sig = sign('sha256', Buffer.from(`${header}.${claims}`), { key: readKey(), dsaEncoding: 'ieee-p1363' })
   jwt = { token: `${header}.${claims}.${b64url(sig)}`, at: now }
