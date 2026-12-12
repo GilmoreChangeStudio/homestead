@@ -128,6 +128,9 @@ export async function sendTo(userId: string, msg: Message, only?: string) {
   return sent
 }
 
+/** Apple's last refusal in this run, to show the person why notifications didn't turn on. */
+export let lastDeviceFailure = ''
+
 /**
  * The iPhone app. A device's Apple server is learned the first time: try the
  * real one, and if Apple says the address belongs to the test server (a build
@@ -139,6 +142,9 @@ async function sendToDevices(devices: Device[], msg: Message, dead: Set<string>,
   let sent = 0
   const tally = (results: Map<string, { status: number; reason?: string }>, env: ApnsEnv, retry: string[]) => {
     for (const [token, r] of results) {
+      // Apple's answer, without the device address, so problems show in the function log.
+      console.log(`[apns] ${env} ${r.status}${r.reason ? ' ' + r.reason : ''}`)
+      if (r.status !== 200) lastDeviceFailure = `${r.status}${r.reason ? ' ' + r.reason : ''} (${env})`
       if (r.status === 200) {
         sent++
         learned.set(token, env)

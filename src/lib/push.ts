@@ -68,8 +68,9 @@ export function loadPush(force = false) {
       const sub = await currentSub()
       const r = await api<{ prefs: NotifyPrefs; thisDevice: boolean }>('/api/family/push-status', { endpoint: sub?.endpoint })
       set({ loaded: true, prefs: r.prefs, on: !!sub && r.thisDevice && Notification.permission === 'granted' })
-    } catch {
-      set({ loaded: true })
+    } catch (e) {
+      // Still let the button work, and say what went wrong instead of doing nothing.
+      set({ loaded: true, error: nativePushHere() ? (e as Error).message : undefined })
     }
   })()
   return loading

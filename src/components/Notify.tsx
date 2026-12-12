@@ -125,10 +125,11 @@ export function ChangesCard() {
                 >
                   Not now
                 </button>
-                <button className="btn block" disabled={push.busy} onClick={() => void enablePush().then(() => setAsked(true))}>
+                <button className="btn block" disabled={push.busy} onClick={() => void enablePush().then((ok) => ok && setAsked(true))}>
                   Turn on notifications
                 </button>
               </div>
+              {push.error && push.error !== 'blocked' && <p className="error">{push.error}</p>}
             </>
           )}
         </div>
