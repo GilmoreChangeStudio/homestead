@@ -15,6 +15,9 @@ const config: CapacitorConfig = {
     // view's, so the app's different address never trips browser cross-site
     // rules (Netlify Identity doesn't answer those). Same requests, same server.
     CapacitorHttp: { enabled: true },
+    // Show a household notification as a banner even while the app is open
+    // (iPhone hides them by default when the app is in front).
+    PushNotifications: { presentationOptions: ['alert', 'sound'] },
   },
   android: {
     // Keeps the web view's origin https://localhost, which the server allows.
