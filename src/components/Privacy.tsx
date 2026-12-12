@@ -1,4 +1,5 @@
 import { Sheet } from './ui'
+import { serverUrl } from '../lib/native'
 
 export function PrivacySheet({ onClose }: { onClose: () => void }) {
   return (
@@ -50,7 +51,7 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
           away.
         </p>
         <p>
-          <a className="link" href="/privacy.html" target="_blank" rel="noopener">
+          <a className="link" href={serverUrl('/privacy.html')} target="_blank" rel="noopener">
             Read the full privacy policy
           </a>
         </p>

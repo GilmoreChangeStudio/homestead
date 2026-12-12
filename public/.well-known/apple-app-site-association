@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["6T5D527N6C.com.gilmorechangestudio.homestead"],
+        "components": [
+          { "/": "/", "?": { "join": "?*" }, "comment": "Household invites" },
+          { "/": "/", "#": "recovery_token=*", "comment": "Password reset" },
+          { "/": "/", "#": "confirmation_token=*", "comment": "Confirm email" }
+        ]
+      }
+    ]
+  }
+}

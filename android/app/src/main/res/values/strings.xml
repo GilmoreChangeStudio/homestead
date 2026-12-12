@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Homestead</string>
+    <string name="title_activity_main">Homestead</string>
+    <string name="package_name">com.gilmorechangestudio.homestead</string>
+    <string name="custom_url_scheme">com.gilmorechangestudio.homestead</string>
+</resources>

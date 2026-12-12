@@ -1,5 +1,6 @@
 import * as identity from '@netlify/identity'
-import { forgetSignIn, keepSignedIn, restoreSignIn } from './session'
+import { isNative, serverUrl } from './native'
+import { forgetSignIn, keepSignedIn, loginToken, restoreSignIn } from './session'
 
 /** Tells the server this app understands locked (end-to-end encrypted) households. */
 export const CLIENT_VERSION = '2'
@@ -11,11 +12,15 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   keepSignedIn()
   const headers: Record<string, string> = { 'x-homestead-client': CLIENT_VERSION }
   if (body !== undefined) headers['content-type'] = 'application/json'
-  const res = await fetch(path, {
+  // The app lives at a different address from the server, so its login goes in a header, not a cookie.
+  const native = isNative()
+  const token = native ? loginToken() : null
+  if (token) headers.authorization = `Bearer ${token}`
+  const res = await fetch(serverUrl(path), {
     method: body === undefined ? 'GET' : 'POST',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'same-origin',
+    credentials: native ? 'omit' : 'same-origin',
   })
   const data = await res.json().catch(() => ({}))
   // Only the server can say a login is truly over (signed out elsewhere, password changed).

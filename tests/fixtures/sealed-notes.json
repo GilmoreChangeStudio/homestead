@@ -1,0 +1,137 @@
+{
+  "cases": [
+    {
+      "fid": "fam-test-1",
+      "ring": {
+        "epoch": 2,
+        "keys": {
+          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
+          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
+          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
+          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
+          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
+          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
+          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+        }
+      },
+      "notes": [
+        {
+          "t": "groceries",
+          "kind": "added",
+          "k": "groceries.2",
+          "e": "4QaPDcg9SoLA51D2ZpaUT0Fan7yA2ZhtzbSBR7tJdZ0DHLWRHj7aylPMsqkMI5+8i259QuihuQkYRjpdLQ=="
+        }
+      ],
+      "more": 0,
+      "expected": {
+        "title": "Kelli added to groceries",
+        "body": "Oat milk"
+      }
+    },
+    {
+      "fid": "fam-test-1",
+      "ring": {
+        "epoch": 2,
+        "keys": {
+          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
+          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
+          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
+          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
+          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
+          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
+          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+        }
+      },
+      "notes": [
+        {
+          "t": "todos",
+          "kind": "added",
+          "k": "house.2",
+          "e": "ReDdP6HKlcRk0A4WrKtdlocGMwenSyz+pxZPPxuNyZjFLz9r66RrAGJAWPQjI+tDNkYLDrPEk3N2ng+t9uYD8gKtHNfu"
+        },
+        {
+          "t": "todos",
+          "kind": "added",
+          "k": "house.2",
+          "e": "erqldTbZRs7vKhuoNhxdHRLS5iyEkxPA2ta9a3Dsg28+crvruZKj+jWRKvo3sB1dOuXjRzXUBb/QK1viyL0TB+OQlkep5e/oYzSsd4M="
+        }
+      ],
+      "more": 3,
+      "expected": {
+        "title": "Kelli added to-dos",
+        "body": "Call the dentist and Sign the permission slip\n…and 3 more"
+      }
+    },
+    {
+      "fid": "fam-test-1",
+      "ring": {
+        "epoch": 2,
+        "keys": {
+          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
+          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
+          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
+          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
+          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
+          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
+          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+        }
+      },
+      "notes": [
+        {
+          "t": "groceries",
+          "kind": "got",
+          "k": "groceries.2",
+          "e": "j/5bv39T5QFR/yZJ14R3rzqdxT6fh2mfMqv6mtPV3w/ydpIWkjG/RYagIUaT+L49fEuik8u0KliK"
+        },
+        {
+          "t": "meals",
+          "kind": "planned",
+          "k": "meals.2",
+          "e": "bZ50Sq9PcvLgmDYnsvopHjkCDDhwi0veK3nAP6tfvEdhHE3I855XUY5Pf0IdS7NPGuUDc2KQLI43u1+3dbHNuIpP"
+        },
+        {
+          "t": "notes",
+          "kind": "added",
+          "k": "house.2",
+          "e": "cE5hs8CkblZQ7BsmMRJ5uUSWTqccNSQyf/8RlRzFd/h68B6TPPpVmBJavsEj25y/4N2FO72iPq0uOPYxS7JKrFCf1C4bIC3+FOagAdVSdpBh8d8vlZuHfos/D/rFkaiHW5cRCr6hi0J0cBa316g9Wkz4GR0="
+        },
+        {
+          "t": "events",
+          "kind": "added",
+          "k": "eventsShared.2",
+          "e": "SadkIXvbJQYJ9ifJ7kePIZp/tLJN59KYl87l1x/j799IXyEo+3HumBEJVwhuFVn3pd8zWN80jXIoEbKT"
+        }
+      ],
+      "more": 0,
+      "expected": {
+        "title": "Kelli and James updated the household",
+        "body": "🛒 Eggs\n🍽️ Tacos tonight\n📝 A very long note title that keeps going…"
+      }
+    },
+    {
+      "fid": "fam-test-1",
+      "ring": {
+        "epoch": 2,
+        "keys": {
+          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
+          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
+          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
+          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
+          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
+          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
+          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+        }
+      },
+      "notes": [
+        {
+          "t": "groceries",
+          "kind": "added",
+          "k": "groceries.2",
+          "e": "Q7cL+n9awiNszLvXMxSfrs03QjV2i9Bptzy6UW+AsTXPnK4iTVWfzIr5TB6CBlMnCfQVnb7p9JSQFw=="
+        }
+      ],
+      "more": 0,
+      "expected": null
+    }
+  ]
+}

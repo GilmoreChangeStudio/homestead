@@ -3,7 +3,8 @@ import { notifyTypeOf, summarize, type ActivityEntry, type NotifyPrefs } from '.
 import type { FamilyDoc, Member } from '../../src/shared/model.ts'
 import { roleOf, visibleCollections } from '../../src/shared/access.ts'
 import { keyNamesFor } from '../../src/shared/envelope.ts'
-import { db, getPush, sendTo, vapidReady, type Pending } from '../lib/push.ts'
+import { db, getPush, hasDevices, sendTo, vapidReady, type Pending } from '../lib/push.ts'
+import { apnsReady } from '../lib/apns.ts'
 
 /**
  * For a locked household this server can't read the notes, so it picks the
@@ -49,7 +50,7 @@ function todayIn(tz?: string) {
 }
 
 export default async () => {
-  if (!vapidReady()) return
+  if (!vapidReady() && !apnsReady()) return
   const { blobs } = await db().list({ prefix: 'pending/' })
   const now = Date.now()
   for (const { key } of blobs) {
@@ -74,7 +75,7 @@ export default async () => {
       await Promise.all(
         family.members.map(async (m) => {
           const rec = await getPush(m.userId)
-          if (!rec.subs.length) return
+          if (!hasDevices(rec)) return
           const sealed = sealedFor(p.entries, m, rec.prefs)
           // The words shown if the phone can't open the notes for some reason.
           if (sealed) await sendTo(m.userId, { title: 'The Homestead', body: 'Something changed in your household.', fid: family.id, ...sealed })
@@ -86,7 +87,7 @@ export default async () => {
     await Promise.all(
       family.members.map(async (m) => {
         const rec = await getPush(m.userId)
-        if (!rec.subs.length) return
+        if (!hasDevices(rec)) return
         const s = summarize(p.entries, family, m, rec.prefs, today)
         if (s) await sendTo(m.userId, { title: s.title, body: s.body })
       }),

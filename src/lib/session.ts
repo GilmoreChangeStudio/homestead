@@ -52,6 +52,9 @@ export function keepSignedIn() {
   }
 }
 
+/** The current login token, for the app's server calls (a browser sends it as a cookie instead). */
+export const loginToken = () => read(GOTRUE)?.token?.access_token ?? null
+
 /**
  * If Identity dropped the saved login (closed app, or a refresh that failed
  * offline) but we still have the spare, put it back. Call before Identity reads it.

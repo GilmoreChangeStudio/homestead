@@ -3,6 +3,7 @@ import { keyNamesFor, needsKeys, scopeOf, type KeyView, type Wrap } from '../sha
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
 import { api } from './api'
+import { clearRingsForNotifications, saveRingForNotifications } from './nativePush'
 import {
   b64,
   fingerprint,
@@ -266,7 +267,10 @@ async function keepRingForNotifications(familyId: string, ring: Ring) {
   const keys = { ...(prev?.keys ?? {}), ...ring.keys }
   // Keep the last few epochs only.
   const keep = Object.keys(keys).filter((k) => Number(k.split('.')[1]) > ring.epoch - 3)
-  await local.set(key, { epoch: ring.epoch, keys: Object.fromEntries(keep.map((k) => [k, keys[k]])) }).catch(() => undefined)
+  const kept = { epoch: ring.epoch, keys: Object.fromEntries(keep.map((k) => [k, keys[k]])) }
+  await local.set(key, kept).catch(() => undefined)
+  // The iPhone app opens notifications outside this web view, from the Keychain.
+  await saveRingForNotifications(familyId, kept)
 }
 
 export async function locksFor(familyId: string, view?: KeyView): Promise<Locks | null> {
@@ -360,6 +364,7 @@ export async function forgetKeys() {
     await local.del(codeKey(state.userId))
   }
   await idb('readwrite', (s) => s.clear()).catch(() => undefined)
+  await clearRingsForNotifications()
   secret = priv = personal = null
   pub = null
   rings.clear()

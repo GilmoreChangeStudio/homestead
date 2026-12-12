@@ -17,7 +17,8 @@ import {
 } from '../../src/shared/model.ts'
 import { allowedChanges, canManage, roleOf, viewFor } from '../../src/shared/access.ts'
 import { activityFrom, type ActivityEntry } from '../../src/shared/activity.ts'
-import { cleanPrefs, cleanSub, getPush, pushKey, recordActivity, savePush, sendTo } from '../lib/push.ts'
+import { cleanPrefs, cleanSub, getPush, pushKey, recordActivity, savePush, sendTo, type Device } from '../lib/push.ts'
+import { apnsReady, cleanDeviceToken } from '../lib/apns.ts'
 import { cleanWrap, keyNamesFor, keyViewFor, sanitizeSealed, scopeOf, usesOldKeys, type Wrap } from '../../src/shared/envelope.ts'
 import { db } from '../lib/db.ts'
 
@@ -179,9 +180,60 @@ async function closeFamily(doc: FamilyDoc) {
   await db().delete(`families/${doc.id}`)
 }
 
-export default async (req: Request, context: Context) => {
-  if (req.method !== 'POST') return fail('Method not allowed', 405)
+/**
+ * The iPhone and Android apps run at their own addresses (capacitor://localhost,
+ * https://localhost), so the browser inside them asks before each call. Only
+ * these exact app addresses are let in; any other site still can't call the API.
+ */
+const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost'])
+const CORS_HEADERS = {
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'authorization, content-type, x-homestead-client',
+  'access-control-max-age': '86400',
+  vary: 'origin',
+}
+
+function withCors(req: Request, res: Response): Response {
+  const origin = req.headers.get('origin')
+  if (!origin || !APP_ORIGINS.has(origin)) return res
+  const out = new Response(res.body, res)
+  for (const [k, v] of Object.entries(CORS_HEADERS)) out.headers.set(k, v)
+  out.headers.set('access-control-allow-origin', origin)
+  return out
+}
+
+/**
+ * Who is calling. A browser on the site sends its login as a cookie, which
+ * Netlify reads for us. The apps send it as "Authorization: Bearer"; if Netlify
+ * hasn't already read that, ask Identity itself whether the token is good.
+ */
+type CallUser = { id: string; email?: string; name?: string }
+async function callerOf(req: Request, context: Context): Promise<CallUser | null> {
   const user = await getUser()
+  if (user) return user
+  const token = /^Bearer ([A-Za-z0-9._-]{20,4096})$/.exec(req.headers.get('authorization') ?? '')?.[1]
+  if (!token) return null
+  try {
+    const site = context.site?.url || process.env.URL || new URL(req.url).origin
+    const res = await fetch(new URL('/.netlify/identity/user', site), { headers: { authorization: `Bearer ${token}` } })
+    if (!res.ok) return null
+    const u = (await res.json()) as { id?: string; email?: string; user_metadata?: { full_name?: string; name?: string } }
+    if (typeof u.id !== 'string' || !u.id) return null
+    const name = u.user_metadata?.full_name ?? u.user_metadata?.name
+    return { id: u.id, email: u.email, name: typeof name === 'string' ? name : undefined }
+  } catch {
+    return null
+  }
+}
+
+export default async (req: Request, context: Context) => {
+  if (req.method === 'OPTIONS') return withCors(req, new Response(null, { status: 204 }))
+  return withCors(req, await handle(req, context))
+}
+
+async function handle(req: Request, context: Context): Promise<Response> {
+  if (req.method !== 'POST') return fail('Method not allowed', 405)
+  const user = await callerOf(req, context)
   if (!user) return fail('Please sign in', 401)
 
   let body: Record<string, unknown> = {}
@@ -381,23 +433,51 @@ export default async (req: Request, context: Context) => {
     case 'push-status': {
       const rec = await getPush(user.id)
       const endpoint = typeof body.endpoint === 'string' ? body.endpoint : ''
-      return json({ publicKey: process.env.VAPID_PUBLIC_KEY ?? null, prefs: rec.prefs, thisDevice: !!endpoint && rec.subs.some((s) => s.endpoint === endpoint) })
+      const token = cleanDeviceToken(body.deviceToken)
+      const thisDevice = token ? (rec.devices ?? []).some((d) => d.token === token) : !!endpoint && rec.subs.some((s) => s.endpoint === endpoint)
+      return json({ publicKey: process.env.VAPID_PUBLIC_KEY ?? null, prefs: rec.prefs, thisDevice })
     }
 
     case 'push-subscribe': {
+      // The iPhone app: an address from Apple instead of a browser subscription.
+      const dev = body.device as { platform?: unknown; token?: unknown } | undefined
+      if (dev && typeof dev === 'object') {
+        const token = cleanDeviceToken(dev.token)
+        if (!token || dev.platform !== 'ios') return fail('That device can’t receive notifications', 400)
+        if (!apnsReady()) return fail('Notifications for the app aren’t switched on yet', 503)
+        const rec = await getPush(user.id)
+        const keep = (rec.devices ?? []).filter((d) => d.token !== token)
+        const added: Device = { platform: 'ios', token, addedAt: Date.now() }
+        const devices = [...keep, added].slice(-10)
+        const prefs = cleanPrefs(body.prefs, rec.prefs)
+        await savePush(user.id, { ...rec, devices, prefs })
+        // Only say "on" once Apple has actually taken a notification for this phone.
+        const sent = await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get a heads-up when someone in your household changes something.' }, token)
+        if (!sent) {
+          const now = await getPush(user.id)
+          await savePush(user.id, { ...now, devices: (now.devices ?? []).filter((d) => d.token !== token) })
+          return fail('Apple couldn’t reach this phone. Try again in a minute.', 502)
+        }
+        return json({ prefs, thisDevice: true })
+      }
       const sub = cleanSub(body.subscription)
       if (!sub) return fail('That device can’t receive notifications', 400)
       const rec = await getPush(user.id)
       const subs = [...rec.subs.filter((s) => s.endpoint !== sub.endpoint), sub].slice(-10)
       const prefs = cleanPrefs(body.prefs, rec.prefs)
-      await savePush(user.id, { subs, prefs })
+      await savePush(user.id, { ...rec, subs, prefs })
       await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get a heads-up when someone in your household changes something.' }, sub.endpoint)
       return json({ prefs, thisDevice: true })
     }
 
     case 'push-unsubscribe': {
       const rec = await getPush(user.id)
-      await savePush(user.id, { ...rec, subs: rec.subs.filter((s) => s.endpoint !== body.endpoint) })
+      const token = cleanDeviceToken(body.deviceToken)
+      await savePush(user.id, {
+        ...rec,
+        subs: rec.subs.filter((s) => s.endpoint !== body.endpoint),
+        devices: (rec.devices ?? []).filter((d) => d.token !== token),
+      })
       return json({ prefs: rec.prefs, thisDevice: false })
     }
 

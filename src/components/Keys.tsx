@@ -18,6 +18,7 @@ import { lockHousehold, replaceAccountKey, signOut, syncNow } from '../lib/sync'
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
 import { Sheet } from './ui'
+import { canShareSheet, isNative, shareSheet } from '../lib/native'
 
 // Screens for end-to-end encryption, in plain words: making the recovery code,
 // letting a new phone in, sharing keys with family, and locking a household.
@@ -134,13 +135,13 @@ function ConfirmCode({ code }: { code: string }) {
   const last = normalizeRecovery(code).slice(-4)
   const ok = normalizeRecovery(typed) === last
   const text = `The Homestead recovery code\n\n${code}\n\nKeep this somewhere safe. It's the spare key to your household's lists. Nobody can reset it for you.\n`
-  const canShare = typeof navigator.share === 'function'
+  const canShare = canShareSheet()
 
   return (
     <>
       <div className="grow">
         <h1>Your recovery code</h1>
-        <p className="lead">Save it now. You’ll need it if you sign in on a new phone and have no other phone with you.</p>
+        <p className="lead">Save it now. You’ll need it if you sign in somewhere new and none of your other devices are handy.</p>
         <div className="code recovery" aria-label="Recovery code">
           {code.split('-').map((g, i) => (
             <span key={i}>{g}</span>
@@ -161,7 +162,7 @@ function ConfirmCode({ code }: { code: string }) {
             {copied ? 'Copied' : 'Copy'}
           </button>
           {canShare && (
-            <button className="btn small ghost" onClick={() => void navigator.share({ title: 'The Homestead recovery code', text }).catch(() => undefined)}>
+            <button className="btn small ghost" onClick={() => void shareSheet({ title: 'The Homestead recovery code', text })}>
               Save to…
             </button>
           )}
@@ -209,19 +210,22 @@ function LetPhoneIn() {
             <div className="welcome-art" aria-hidden>
               📱
             </div>
-            <h1>Let this phone in</h1>
-            <p className="lead">Your household’s lists are locked. This phone needs your key before it can open them.</p>
+            <h1>Let this device in</h1>
+            <p className="lead">
+              Your household’s lists are locked, so this {isNative() ? 'app' : 'device'} needs your key. Type your recovery code, or approve it from
+              anywhere you’re already signed in{isNative() ? ', like your computer or The Homestead in Safari on this phone' : ''}.
+            </p>
           </div>
           <div className="foot">
-            <button className="btn block" onClick={() => setMode('pair')}>
-              Approve from my phone
-            </button>
-            <button className="btn block ghost" onClick={() => setMode('code')}>
+            <button className="btn block" onClick={() => setMode('code')}>
               Use my recovery code
+            </button>
+            <button className="btn block ghost" onClick={() => setMode('pair')}>
+              Approve from another device
             </button>
             <div className="foot-links">
               <button className="textlink" onClick={() => setMode('over')}>
-                I lost both
+                I have neither
               </button>
               <button className="textlink" onClick={() => void signOut()}>
                 Sign out
@@ -230,14 +234,14 @@ function LetPhoneIn() {
           </div>
         </>
       )}
-      {mode === 'pair' && <Pair onBack={() => setMode('choose')} />}
+      {mode === 'pair' && <Pair onBack={() => setMode('choose')} onCode={() => setMode('code')} />}
       {mode === 'code' && <EnterCode onBack={() => setMode('choose')} />}
       {mode === 'over' && <StartOver onBack={() => setMode('choose')} />}
     </>
   )
 }
 
-function Pair({ onBack }: { onBack: () => void }) {
+function Pair({ onBack, onCode }: { onBack: () => void; onCode: () => void }) {
   const [code, setCode] = useState<string | null>(null)
   const [state, setState] = useState<'waiting' | 'failed'>('waiting')
   const abort = useRef<AbortController | null>(null)
@@ -258,15 +262,22 @@ function Pair({ onBack }: { onBack: () => void }) {
         <button className="textlink back" onClick={onBack}>
           ‹ Back
         </button>
-        <h1>Open The Homestead on your phone</h1>
+        <h1>Approve from another device</h1>
         <p className="lead">
-          If notifications are on, your phone will get one. Open the app there and it will ask to let this device in. Check that
-          it shows the same number, then tap Approve.
+          {isNative()
+            ? 'Open The Homestead where you’re already signed in: on your computer, or from your home screen or Safari on this phone.'
+            : 'Open The Homestead on a phone or computer where you’re already signed in.'}{' '}
+          It will ask to let this device in. Check that it shows the same number, then tap Approve.
         </p>
         <div className="code big" aria-live="polite">
           {code ? `${code.slice(0, 3)} ${code.slice(3)}` : '··· ···'}
         </div>
-        {state === 'waiting' ? <p className="muted center">Waiting for your other phone…</p> : <p className="error center">That request ran out of time. Go back and try again.</p>}
+        {state === 'waiting' ? <p className="muted center">Waiting for your other device…</p> : <p className="error center">That request ran out of time. Go back and try again.</p>}
+        <p className="center">
+          <button className="textlink" onClick={onCode}>
+            Use my recovery code instead
+          </button>
+        </p>
       </div>
     </>
   )
@@ -532,7 +543,7 @@ export function LostPhoneSheet({ onClose }: { onClose: () => void }) {
         </li>
         <li>
           <span aria-hidden>📱</span>
-          <span>Your other phones will need to be let in again.</span>
+          <span>Your other devices will need to be let in again.</span>
         </li>
       </ul>
       {err && <p className="error">{err}</p>}
