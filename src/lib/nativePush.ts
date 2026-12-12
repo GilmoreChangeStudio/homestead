@@ -49,17 +49,31 @@ const remember = (token: string | null) => {
   }
 }
 
+/** A native call that never answers shouldn't leave the button stuck: give up with a clear message. */
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`The iPhone didn’t answer (${what}). Close the app fully and try again.`)), ms)
+    p.then(
+      (v) => (clearTimeout(t), resolve(v)),
+      (e) => (clearTimeout(t), reject(new Error(`${what}: ${(e as Error)?.message || String(e)}`))),
+    )
+  })
+}
+
 export type NativePermission = 'granted' | 'denied' | 'prompt'
 export async function nativePermission(): Promise<NativePermission> {
-  const { PushNotifications } = await import('@capacitor/push-notifications')
-  const { receive } = await PushNotifications.checkPermissions()
+  const { PushNotifications } = await within(import('@capacitor/push-notifications'), 8000, 'loading notifications')
+  const { receive } = await within(PushNotifications.checkPermissions(), 8000, 'checking permission')
   return receive === 'granted' ? 'granted' : receive === 'denied' ? 'denied' : 'prompt'
 }
 
 /** Ask to show notifications, then get this iPhone's address from Apple. Null if the person says no. */
 export async function registerDevice(): Promise<string | null> {
-  const { PushNotifications } = await import('@capacitor/push-notifications')
-  const { receive } = await PushNotifications.requestPermissions()
+  const { PushNotifications } = await within(import('@capacitor/push-notifications'), 8000, 'loading notifications')
+  console.info('[push] asking permission')
+  // Long wait: the person may take a while to answer the iPhone's question.
+  const { receive } = await within(PushNotifications.requestPermissions(), 120_000, 'asking permission')
+  console.info('[push] permission', receive)
   if (receive !== 'granted') return null
   const token = await new Promise<string>((resolve, reject) => {
     const subs: Promise<{ remove: () => Promise<void> }>[] = []
@@ -77,8 +91,13 @@ export async function registerDevice(): Promise<string | null> {
         reject(new Error(e.error || 'Couldn’t turn on notifications'))
       }),
     )
-    void PushNotifications.register()
+    PushNotifications.register().catch((e) => {
+      clearTimeout(timer)
+      done()
+      reject(new Error(`registering with Apple: ${(e as Error)?.message || String(e)}`))
+    })
   })
+  console.info('[push] registered with Apple')
   remember(token)
   return token
 }
