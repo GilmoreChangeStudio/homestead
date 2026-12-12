@@ -66,6 +66,8 @@ export interface ApnsResult {
 
 /** Apple says this address is wrong for this server (try the other one) or gone for good (forget it). */
 export const wrongServer = (r: ApnsResult) => r.status === 400 && r.reason === 'BadDeviceToken'
+/** Apple turned down our sign-in token (403): a key problem, not the phone's. A key can be limited to one server, so the other may still take it. */
+export const keyTrouble = (r: ApnsResult) => r.status === 403
 export const gone = (r: ApnsResult) => r.status === 410 || (r.status === 400 && r.reason === 'DeviceTokenNotForTopic')
 
 export function payloadFor(alert: ApnsAlert) {

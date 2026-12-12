@@ -1,6 +1,6 @@
 import webpush from 'web-push'
 import { db } from './db.ts'
-import { apnsReady, gone, sendApns, wrongServer, type ApnsEnv } from './apns.ts'
+import { apnsReady, gone, keyTrouble, sendApns, wrongServer, type ApnsEnv } from './apns.ts'
 import { defaultPrefs, NOTIFY_TYPES, type ActivityEntry, type NotifyPrefs } from '../../src/shared/activity.ts'
 
 // Push notifications: each person's phones and choices are kept in Blobs under
@@ -140,16 +140,22 @@ async function sendToDevices(devices: Device[], msg: Message, dead: Set<string>,
   const { title, body, tag, ...rest } = msg
   const alert = { title, body, collapseId: tag || 'household', data: { ...rest, url: msg.url ?? '/' } }
   let sent = 0
+  const failures: string[] = []
+  // Phones Apple refused because of our key: tried on the other server if unplaced, never dropped for it.
+  const keyRefused = new Set<string>()
   const tally = (results: Map<string, { status: number; reason?: string }>, env: ApnsEnv, retry: string[]) => {
     for (const [token, r] of results) {
       // Apple's answer, without the device address, so problems show in the function log.
       console.log(`[apns] ${env} ${r.status}${r.reason ? ' ' + r.reason : ''}`)
-      if (r.status !== 200) lastDeviceFailure = `${r.status}${r.reason ? ' ' + r.reason : ''} (${env})`
+      if (r.status !== 200) failures.push(`${r.status}${r.reason ? ' ' + r.reason : ''} (${env})`)
       if (r.status === 200) {
         sent++
         learned.set(token, env)
       } else if (gone(r)) dead.add(token)
-      else if (wrongServer(r)) retry.push(token)
+      else if (keyTrouble(r)) {
+        if (!keyRefused.has(token)) retry.push(token)
+        keyRefused.add(token)
+      } else if (wrongServer(r)) retry.push(token)
     }
   }
   const prod = devices.filter((d) => d.env !== 'sandbox').map((d) => d.token)
@@ -163,12 +169,13 @@ async function sendToDevices(devices: Device[], msg: Message, dead: Set<string>,
   // Only try the other server for addresses we haven't placed yet, so a bad address is dropped, not bounced forever.
   const retrySandbox = toSandbox.filter((t) => !known.get(t))
   const retryProd = toProd.filter((t) => !known.get(t))
-  for (const t of [...toSandbox, ...toProd]) if (known.get(t)) dead.add(t)
+  for (const t of [...toSandbox, ...toProd]) if (known.get(t) && !keyRefused.has(t)) dead.add(t)
   const [c, d] = await Promise.all([sendApns('sandbox', retrySandbox, alert), sendApns('production', retryProd, alert)])
   const stillWrong: string[] = []
   tally(c, 'sandbox', stillWrong)
   tally(d, 'production', stillWrong)
-  for (const t of stillWrong) dead.add(t)
+  for (const t of stillWrong) if (!keyRefused.has(t)) dead.add(t)
+  lastDeviceFailure = failures.join(', then ')
   return sent
 }
 
