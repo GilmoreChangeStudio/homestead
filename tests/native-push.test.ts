@@ -105,7 +105,7 @@ describe('Apple sign-in token', async () => {
     const t = providerToken(Date.now())
     const [h, c, s] = t.split('.')
     expect(JSON.parse(Buffer.from(h, 'base64url').toString())).toEqual({ alg: 'ES256', kid: 'ABCDE12345' })
-    expect(JSON.parse(Buffer.from(c, 'base64url').toString()).iss).toBe('6T5D527N6C')
+    expect(JSON.parse(Buffer.from(c, 'base64url').toString()).iss).toBe('QZX28QUNP9')
     expect(verify('sha256', Buffer.from(`${h}.${c}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url'))).toBe(true)
   })
   it('lets the phone change the words (sealed notes ride along)', () => {
