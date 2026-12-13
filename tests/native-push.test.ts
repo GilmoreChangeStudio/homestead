@@ -105,7 +105,7 @@ describe('Apple sign-in token', async () => {
     const t = providerToken(Date.now())
     const [h, c, s] = t.split('.')
     expect(JSON.parse(Buffer.from(h, 'base64url').toString())).toEqual({ alg: 'ES256', kid: 'ABCDE12345' })
-    expect(JSON.parse(Buffer.from(c, 'base64url').toString()).iss).toBe('6T5D527N6C')
+    expect(JSON.parse(Buffer.from(c, 'base64url').toString()).iss).toBe('QZX28QUNP9')
     expect(verify('sha256', Buffer.from(`${h}.${c}`), { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(s, 'base64url'))).toBe(true)
   })
   it('lets the phone change the words (sealed notes ride along)', () => {
@@ -128,7 +128,7 @@ vi.mock('../netlify/lib/db.ts', () => ({
     setJSON: async (k: string, v: unknown) => (blobs.set(k, JSON.parse(JSON.stringify(v))), { modified: true }),
   }),
 }))
-const apple = vi.hoisted(() => ({ known: new Map<string, 'production' | 'sandbox'>(), calls: [] as string[] }))
+const apple = vi.hoisted(() => ({ known: new Map<string, 'production' | 'sandbox'>(), calls: [] as string[], keyOnlyFor: null as null | 'production' | 'sandbox' }))
 vi.mock('../netlify/lib/apns.ts', async (orig) => {
   const real = await orig<typeof import('../netlify/lib/apns')>()
   return {
@@ -139,6 +139,10 @@ vi.mock('../netlify/lib/apns.ts', async (orig) => {
       for (const t of tokens) {
         apple.calls.push(`${env}:${t.slice(0, 4)}`)
         const home = apple.known.get(t)
+        if (apple.keyOnlyFor && apple.keyOnlyFor !== env) {
+          out.set(t, { status: 403, reason: 'InvalidProviderToken' })
+          continue
+        }
         out.set(t, home === env ? { status: 200 } : home ? { status: 400, reason: 'BadDeviceToken' } : { status: 410, reason: 'Unregistered' })
       }
       return out
@@ -154,6 +158,7 @@ describe('sending to iPhones', async () => {
   beforeEach(async () => {
     blobs.clear()
     apple.calls.length = 0
+    apple.keyOnlyFor = null
     apple.known = new Map([
       [xcode, 'sandbox'],
       [store, 'production'],
@@ -171,6 +176,16 @@ describe('sending to iPhones', async () => {
       ['a', 'sandbox'],
       ['b', 'production'],
     ])
+  })
+  it('tries the test server when the real one turns down our key, and drops no phone over a key problem', async () => {
+    apple.keyOnlyFor = 'sandbox'
+    expect(await sendTo('u1', { title: 't', body: 'b' }, xcode)).toBe(1)
+    expect((await getPush('u1')).devices?.find((d) => d.token === xcode)?.env).toBe('sandbox')
+    apple.keyOnlyFor = 'production'
+    expect(await sendTo('u1', { title: 't', body: 'b' }, xcode)).toBe(0)
+    const { lastDeviceFailure } = await import('../netlify/lib/push')
+    expect(lastDeviceFailure).toBe('403 InvalidProviderToken (sandbox)')
+    expect((await getPush('u1')).devices?.some((d) => d.token === xcode)).toBe(true)
   })
   it('goes straight to the right server next time', async () => {
     await sendTo('u1', { title: 't', body: 'b' })

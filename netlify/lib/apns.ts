@@ -7,7 +7,7 @@ import { createPrivateKey, sign, type KeyObject } from 'node:crypto'
  * Needs, as Netlify environment variables:
  *   APNS_KEY_ID  the 10-character Key ID shown with the key in the Apple developer account
  *   APNS_KEY     the .p8 file's contents (the whole thing, BEGIN/END lines included)
- * Optional: APNS_TEAM_ID (default 6T5D527N6C), APNS_BUNDLE_ID (default com.gilmorechangestudio.homestead).
+ * Optional: APNS_TEAM_ID (default QZX28QUNP9), APNS_BUNDLE_ID (default com.gilmorechangestudio.homestead).
  *
  * For a locked household the notes are sealed; Apple carries them but can't
  * read them, and the phone opens them (ios/App/NotificationService).
@@ -19,7 +19,7 @@ const HOSTS: Record<ApnsEnv, string> = {
   sandbox: 'https://api.sandbox.push.apple.com',
 }
 
-const teamId = () => (process.env.APNS_TEAM_ID || '6T5D527N6C').trim()
+const teamId = () => (process.env.APNS_TEAM_ID || 'QZX28QUNP9').trim()
 const keyId = () => (process.env.APNS_KEY_ID || '').trim()
 const bundleId = () => (process.env.APNS_BUNDLE_ID || 'com.gilmorechangestudio.homestead').trim()
 
@@ -66,6 +66,8 @@ export interface ApnsResult {
 
 /** Apple says this address is wrong for this server (try the other one) or gone for good (forget it). */
 export const wrongServer = (r: ApnsResult) => r.status === 400 && r.reason === 'BadDeviceToken'
+/** Apple turned down our sign-in token (403): a key problem, not the phone's. A key can be limited to one server, so the other may still take it. */
+export const keyTrouble = (r: ApnsResult) => r.status === 403
 export const gone = (r: ApnsResult) => r.status === 410 || (r.status === 400 && r.reason === 'DeviceTokenNotForTopic')
 
 export function payloadFor(alert: ApnsAlert) {
