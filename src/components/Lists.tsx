@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AISLES } from '../lib/aisles'
-import { completion, listOf, moveTo, REPEAT_LABELS, TODO_LISTS, type TodoListName } from '../lib/day'
+import { completion, dayPill, laterDays, listOf, moveTo, nextWeekday, REPEAT_LABELS, repeatLabel, TODO_LISTS, weekdayName, WEEKDAYS_SHORT, type TodoListName } from '../lib/day'
 import { live, store, uid, useStore } from '../lib/store'
 import type { Grocery, Repeat, Todo } from '../shared/model'
 import { addGrocery } from '../lib/groceries'
@@ -58,12 +58,12 @@ function bucketOf(t: Todo, today: string, tomorrow: string): Exclude<Bucket, 're
   return 'later'
 }
 
-const BUCKET_LABEL: Record<Bucket, string> = { anytime: 'Anytime', today: 'Today', tomorrow: 'Tomorrow', later: 'Later', repeats: 'Repeats' }
+const BUCKET_LABEL: Record<Bucket, string> = { anytime: 'Anytime', today: 'Today', tomorrow: 'Tomorrow', later: 'Pick a day', repeats: 'Repeats' }
 const EMPTY: Record<Bucket, string> = {
   anytime: 'Nothing here. Add things that can happen whenever.',
   today: 'Nothing left for today. Enjoy it.',
   tomorrow: 'Nothing for tomorrow yet.',
-  later: 'Nothing scheduled further out.',
+  later: 'Nothing planned for later days yet. Pick a day above and add one.',
   repeats: 'Nothing repeats yet. Add the things that come back, like feeding the fish or trash night.',
 }
 
@@ -76,6 +76,10 @@ function TodoList() {
   const [text, setText] = useState('')
   const [bucket, setBucket] = useState<Bucket>('today')
   const [repeatKind, setRepeatKind] = useState<Repeat>('daily')
+  // Which weekday a weekly repeat lands on (0 = Sunday). Starts on today's.
+  const [repeatDow, setRepeatDow] = useState(() => new Date().getDay())
+  // The day a "Pick a day" to-do is for. Empty means the first of the pills.
+  const [laterDay, setLaterDay] = useState('')
   const [forWho, setForWho] = useState<string | undefined>()
   const [picking, setPicking] = useState(false)
   const [editing, setEditing] = useState<Todo | null>(null)
@@ -124,11 +128,14 @@ function TodoList() {
     return { groups, done }
   }, [map, today, tomorrow, mine, access.userId])
   const open = groups[bucket]
-  // "Later" only appears when something is actually scheduled past tomorrow.
-  const buckets: Bucket[] = ['anytime', 'today', 'tomorrow', 'repeats', ...(groups.later.length || bucket === 'later' ? (['later'] as Bucket[]) : [])]
+  const buckets: Bucket[] = ['anytime', 'today', 'tomorrow', 'later', 'repeats']
+  const days = laterDays(today)
+  const pickedDay = laterDay && laterDay > tomorrow ? laterDay : days[0]
+  const weeklyKind = repeatKind === 'weekly' || repeatKind === 'biweekly'
   // The Repeats badge counts what's still to do today, like the other tabs.
   // Repeats has no count: they already count on Today when they're due, and the room is tight.
-  const countOf = (b: Bucket) => (b === 'repeats' ? 0 : groups[b].length)
+  // "Pick a day" has none either: those aren't due yet, and it keeps Repeats in view.
+  const countOf = (b: Bucket) => (b === 'repeats' || b === 'later' ? 0 : groups[b].length)
   // Instead, a dot says something under Repeats is due today and not done yet.
   const repeatsDue = groups.repeats.filter((t) => !t.due || t.due <= today).length
 
@@ -140,7 +147,18 @@ function TodoList() {
       updatedAt: 0,
       title,
       done: false,
-      due: bucket === 'today' || bucket === 'repeats' ? today : bucket === 'tomorrow' ? tomorrow : undefined,
+      due:
+        bucket === 'repeats'
+          ? weeklyKind
+            ? nextWeekday(today, repeatDow)
+            : today
+          : bucket === 'today'
+            ? today
+            : bucket === 'tomorrow'
+              ? tomorrow
+              : bucket === 'later'
+                ? pickedDay
+                : undefined,
       repeat: bucket === 'repeats' ? repeatKind : undefined,
       // In "Mine", a new to-do is yours unless you picked someone, so it doesn't vanish.
       assignee: forWho ?? (mine ? access.userId : undefined),
@@ -177,33 +195,34 @@ function TodoList() {
           </button>
         ))}
       </div>
-      {bucket !== 'later' && (
-        <form
-          className="add"
-          onSubmit={(e) => {
-            e.preventDefault()
-            add()
-          }}
-        >
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={
-              bucket === 'anytime'
-                ? 'Add a to-do for anytime'
-                : bucket === 'today'
-                  ? 'Add a to-do for today'
-                  : bucket === 'repeats'
-                    ? 'Add something that repeats'
+      {bucket === 'later' && <DayPicker days={days} value={pickedDay} onChange={setLaterDay} tomorrow={tomorrow} />}
+      <form
+        className="add"
+        onSubmit={(e) => {
+          e.preventDefault()
+          add()
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={
+            bucket === 'anytime'
+              ? 'Add a to-do for anytime'
+              : bucket === 'today'
+                ? 'Add a to-do for today'
+                : bucket === 'repeats'
+                  ? 'Add something that repeats'
+                  : bucket === 'later'
+                    ? `Add a to-do for ${days.includes(pickedDay) ? weekdayName(pickedDay) : dueLabel(pickedDay)?.text}`
                     : 'Add a to-do for tomorrow'
-            }
-            aria-label="New to-do"
-          />
-          <button className="btn" disabled={!text.trim()}>
-            Add
-          </button>
-        </form>
-      )}
+          }
+          aria-label="New to-do"
+        />
+        <button className="btn" disabled={!text.trim()}>
+          Add
+        </button>
+      </form>
       {bucket === 'repeats' && (
         <div className="pills scroll-x" role="group" aria-label="How often" style={{ margin: '4px 0 8px' }}>
           {(Object.keys(REPEAT_LABELS) as Repeat[]).map((r) => (
@@ -213,7 +232,17 @@ function TodoList() {
           ))}
         </div>
       )}
-      {bucket !== 'later' && canAssign && (
+      {bucket === 'repeats' && weeklyKind && (
+        <div className="weekday-pick" role="group" aria-label="On which day">
+          <span className="label">On</span>
+          {WEEKDAYS_SHORT.map((d, i) => (
+            <button key={d} aria-pressed={repeatDow === i} onClick={() => setRepeatDow(i)} aria-label={`On ${d}`}>
+              {d.slice(0, 2)}
+            </button>
+          ))}
+        </div>
+      )}
+      {canAssign && (
         <div className="pills" style={{ margin: '4px 0 8px' }}>
           {canAssign && (
             <button aria-pressed={!!forWho} aria-expanded={picking} onClick={() => setPicking(!picking)} className="small">
@@ -222,7 +251,7 @@ function TodoList() {
           )}
         </div>
       )}
-      {bucket !== 'later' && canAssign && picking && (
+      {canAssign && picking && (
         <AssigneePicker
           title=""
           value={forWho}
@@ -295,7 +324,7 @@ function RepeatRow({ t, today, onEdit }: { t: Todo; today: string; onEdit: () =>
         {t.title}
         {t.ownerOnly && <Lock />}
         <span className={`sub${next?.late && !doneToday ? ' late' : !doneToday && next?.text === 'Today' ? ' soon' : ''}`}>
-          ↻ {REPEAT_LABELS[t.repeat!]} · {when}
+          ↻ {repeatLabel(t)} · {when}
         </span>
       </span>
       <AssigneeTag id={t.assignee} />
@@ -322,7 +351,7 @@ function TodoRow({ t, onEdit, inBucket }: { t: Todo; onEdit: () => void; inBucke
         {t.ownerOnly && <Lock />}
         {(due || t.repeat) && !t.done && (
           <span className={`sub${due?.late ? ' late' : ''}`}>
-            {[due?.text, t.repeat && `↻ ${REPEAT_LABELS[t.repeat]}`].filter(Boolean).join(' · ')}
+            {[due?.text, t.repeat && `↻ ${repeatLabel(t)}`].filter(Boolean).join(' · ')}
           </span>
         )}
       </span>
@@ -337,13 +366,15 @@ function TodoRow({ t, onEdit, inBucket }: { t: Todo; onEdit: () => void; inBucke
 interface Moved {
   id: string
   to: TodoListName
+  /** Shown instead of the list's name, e.g. "Thu, Dec 18". */
+  label?: string
   prev: Pick<Todo, 'due' | 'repeat' | 'done' | 'doneAt'>
   at: number
 }
 
 /** "Moved to Repeats · Show · Undo", for a few seconds after a move. */
 function UndoMove({ moved, onDone, onShow }: { moved: Moved; onDone: () => void; onShow: () => void }) {
-  const label = TODO_LISTS.find((l) => l.id === moved.to)?.label
+  const label = moved.label ?? TODO_LISTS.find((l) => l.id === moved.to)?.label
   return (
     <div className="undo-bar" role="status">
       <span>Moved to {label}</span>
@@ -364,8 +395,9 @@ function UndoMove({ moved, onDone, onShow }: { moved: Moved; onDone: () => void;
 }
 
 /** One tap to move a to-do to another list. */
-function MoveTo({ todo, onMove }: { todo: Todo; onMove: (to: TodoListName) => void }) {
+function MoveTo({ todo, onMove }: { todo: Todo; onMove: (to: TodoListName, day?: string) => void }) {
   const here = listOf(todo, todayStr(), tomorrowStr())
+  const days = laterDays(todayStr())
   return (
     <div style={{ marginBottom: 18 }}>
       <div className="label" style={{ marginBottom: 6 }}>
@@ -381,7 +413,50 @@ function MoveTo({ todo, onMove }: { todo: Todo; onMove: (to: TodoListName) => vo
           </button>
         ))}
       </div>
+      <div className="label" style={{ margin: '12px 0 6px' }}>
+        Or a later day
+      </div>
+      <DayPicker days={days} value={here === 'later' && !todo.repeat ? todo.due : undefined} onChange={(d) => onMove('later', d)} tomorrow={tomorrowStr()} />
     </div>
+  )
+}
+
+/**
+ * The next seven days after tomorrow as pills (each weekday once), plus
+ * "Other date" for anything further out.
+ */
+function DayPicker({ days, value, onChange, tomorrow }: { days: string[]; value?: string; onChange: (day: string) => void; tomorrow: string }) {
+  const other = !!value && !days.includes(value)
+  const [showDate, setShowDate] = useState(other)
+  return (
+    <>
+      <div className="day-pick scroll-x" role="group" aria-label="Which day">
+        {days.map((d) => {
+          const p = dayPill(d)
+          return (
+            <button key={d} aria-pressed={value === d} onClick={() => (setShowDate(false), onChange(d))} aria-label={weekdayName(d)}>
+              <span className="dp-wd">{p.weekday}</span>
+              <span className="dp-d">{p.date}</span>
+            </button>
+          )
+        })}
+        <button aria-pressed={other || showDate} onClick={() => setShowDate(!showDate)} aria-label="Other date">
+          <span className="dp-wd">Other</span>
+          <span className="dp-d" aria-hidden>+</span>
+        </button>
+      </div>
+      {showDate && (
+        <input
+          className="input"
+          type="date"
+          aria-label="Pick a date"
+          min={tomorrow}
+          value={other ? value : ''}
+          onChange={(e) => e.target.value && e.target.value > tomorrow && onChange(e.target.value)}
+          style={{ marginBottom: 8 }}
+        />
+      )}
+    </>
   )
 }
 
@@ -401,10 +476,11 @@ function EditTodo({ todo, onClose, onMoved }: { todo: Todo; onClose: () => void;
       store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat, ownerOnly: mine ? access.userId : undefined, assignee: who })
     onClose()
   }
-  const move = (to: TodoListName) => {
-    const patch = moveTo(todo, to, todayStr(), tomorrowStr())
+  const move = (to: TodoListName, day?: string) => {
+    const patch = moveTo(todo, to, todayStr(), tomorrowStr(), day)
     store.update('todos', todo.id, { ...patch, ...(title.trim() && title.trim() !== todo.title ? { title: title.trim() } : {}) })
-    onMoved?.({ id: todo.id, to, prev: { due: todo.due, repeat: todo.repeat, done: todo.done, doneAt: todo.doneAt }, at: Date.now() })
+    const label = to === 'later' && patch.due ? new Date(`${patch.due}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }) : undefined
+    onMoved?.({ id: todo.id, to, label, prev: { due: todo.due, repeat: todo.repeat, done: todo.done, doneAt: todo.doneAt }, at: Date.now() })
     onClose()
   }
   return (
