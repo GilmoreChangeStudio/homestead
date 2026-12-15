@@ -116,8 +116,8 @@ export function completion(t: Todo, today: string): Partial<Todo> {
   return t.done ? { done: false, doneAt: undefined } : { done: true, doneAt: Date.now() }
 }
 
-/** The lists a to-do can be moved between. */
-export type TodoListName = 'anytime' | 'today' | 'tomorrow' | 'repeats'
+/** The lists a to-do can be moved between. "later" is any day after tomorrow. */
+export type TodoListName = 'anytime' | 'today' | 'tomorrow' | 'repeats' | 'later'
 
 export const TODO_LISTS: { id: TodoListName; label: string; emoji: string }[] = [
   { id: 'anytime', label: 'Anytime', emoji: '🗂️' },
@@ -126,13 +126,13 @@ export const TODO_LISTS: { id: TodoListName; label: string; emoji: string }[] = 
   { id: 'repeats', label: 'Repeats', emoji: '↻' },
 ]
 
-/** Which list a to-do is on now (one scheduled later than tomorrow is on none of them). */
+/** Which list a to-do is on now. */
 export function listOf(t: Todo, today: string, tomorrow: string): TodoListName | undefined {
   if (t.repeat) return 'repeats'
   if (!t.due) return 'anytime'
   if (t.due <= today) return 'today'
   if (t.due === tomorrow) return 'tomorrow'
-  return undefined
+  return 'later'
 }
 
 /**
@@ -140,7 +140,7 @@ export function listOf(t: Todo, today: string, tomorrow: string): TodoListName |
  * repeat (every day unless it already had a schedule), starting today; moving
  * out of Repeats makes it a one-off again. A done to-do comes back undone.
  */
-export function moveTo(t: Todo, to: TodoListName, today: string, tomorrow: string): Partial<Todo> {
+export function moveTo(t: Todo, to: TodoListName, today: string, tomorrow: string, day?: string): Partial<Todo> {
   const fresh = { done: false, doneAt: undefined }
   switch (to) {
     case 'anytime':
@@ -151,5 +151,47 @@ export function moveTo(t: Todo, to: TodoListName, today: string, tomorrow: strin
       return { ...fresh, due: tomorrow, repeat: undefined }
     case 'repeats':
       return { ...fresh, repeat: t.repeat ?? 'daily', due: t.due && t.due >= today ? t.due : today }
+    case 'later':
+      return { ...fresh, due: day ?? laterDays(today)[0], repeat: undefined }
   }
+}
+
+// ---- a specific day ---------------------------------------------------------
+
+const atNoon = (s: string) => new Date(`${s}T12:00:00`)
+
+/**
+ * The seven days after tomorrow, so every day of the week shows up once
+ * (today Monday: Wed, Thu, Fri, Sat, Sun, Mon, Tue).
+ */
+export function laterDays(today: string): string[] {
+  const d = atNoon(today)
+  return Array.from({ length: 7 }, (_, i) => ymd(addDays(d, i + 2)))
+}
+
+/** "Thu 18" for a day pill. */
+export function dayPill(s: string) {
+  const d = atNoon(s)
+  return { weekday: d.toLocaleDateString(undefined, { weekday: 'short' }), date: d.getDate() }
+}
+
+/** "Thursday" for a placeholder or a heading. */
+export const weekdayName = (s: string) => atNoon(s).toLocaleDateString(undefined, { weekday: 'long' })
+
+export const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+/** The first date on or after `today` that falls on `dow` (0 = Sunday). */
+export function nextWeekday(today: string, dow: number): string {
+  const d = atNoon(today)
+  return ymd(addDays(d, (dow - d.getDay() + 7) % 7))
+}
+
+/** "Every Thu" instead of "Every week", when the day is known. */
+export function repeatLabel(t: Pick<Todo, 'repeat' | 'due'>): string {
+  if (!t.repeat) return ''
+  if ((t.repeat === 'weekly' || t.repeat === 'biweekly') && t.due) {
+    const day = WEEKDAYS_SHORT[atNoon(t.due).getDay()]
+    return t.repeat === 'weekly' ? `Every ${day}` : `Every other ${day}`
+  }
+  return REPEAT_LABELS[t.repeat]
 }

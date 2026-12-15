@@ -325,6 +325,37 @@ describe('moving to-dos between lists', () => {
     expect(listOf(base, today, tomorrow)).toBe('anytime')
     expect(listOf({ ...base, due: '2026-12-01' }, today, tomorrow)).toBe('today')
     expect(listOf({ ...base, due: tomorrow }, today, tomorrow)).toBe('tomorrow')
-    expect(listOf({ ...base, due: '2026-12-25' }, today, tomorrow)).toBeUndefined()
+    expect(listOf({ ...base, due: '2026-12-25' }, today, tomorrow)).toBe('later')
+  })
+})
+
+import { laterDays, nextWeekday, repeatLabel } from '../src/lib/day'
+
+describe('to-dos for a day of the week', () => {
+  const today = '2026-12-14' // a Monday
+  const tomorrow = '2026-12-15'
+  const base = { id: 'a', updatedAt: 1, title: 'Library books', done: false }
+  it('offers the seven days after tomorrow, each weekday once', () => {
+    const days = laterDays(today)
+    expect(days).toEqual(['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'])
+    expect(new Set(days.map((d) => new Date(`${d}T12:00:00`).getDay())).size).toBe(7)
+  })
+  it('across a month and a year end', () => {
+    expect(laterDays('2026-12-30')[0]).toBe('2027-01-01')
+  })
+  it('moves a to-do to a chosen day, and it lands on the later list', () => {
+    const p = moveTo({ ...base, repeat: 'daily', due: today }, 'later', today, tomorrow, '2026-12-18')
+    expect(p).toMatchObject({ due: '2026-12-18', repeat: undefined, done: false })
+    expect(listOf({ ...base, ...p }, today, tomorrow)).toBe('later')
+  })
+  it('a weekly repeat starts on the next chosen weekday (today counts)', () => {
+    expect(nextWeekday(today, 1)).toBe(today)
+    expect(nextWeekday(today, 4)).toBe('2026-12-17')
+    expect(nextWeekday(today, 0)).toBe('2026-12-20')
+  })
+  it('names the day of a weekly repeat', () => {
+    expect(repeatLabel({ repeat: 'weekly', due: '2026-12-17' })).toBe('Every Thu')
+    expect(repeatLabel({ repeat: 'biweekly', due: '2026-12-17' })).toBe('Every other Thu')
+    expect(repeatLabel({ repeat: 'daily', due: '2026-12-17' })).toBe('Every day')
   })
 })
