@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, uid, live, useStore } from '../lib/store'
 import { addGrocery } from '../lib/groceries'
 import { useAccess } from '../lib/access'
@@ -45,16 +45,33 @@ export function QuickAdd({ onClose, initial }: { onClose: () => void; initial?: 
   const firstOpen = week.find((d) => !dinnerLabel(d, plan, mealsMap)) ?? week[0]
   const day = night ?? firstOpen
 
+  // The page lock runs once per open, so a new onClose from the parent mustn't redo it.
+  const close = useRef(onClose)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    close.current = onClose
+  }, [onClose])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current()
     window.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    // Open at the top however far down the page you were, and pin the page behind it so
+    // iPhone's keyboard can't scroll the form out of view. Put the page back on close.
+    const y = window.scrollY
+    const body = document.body.style
+    const prev = { overflow: body.overflow, position: body.position, top: body.top, width: body.width }
+    window.scrollTo(0, 0)
+    Object.assign(body, { overflow: 'hidden', position: 'fixed', top: `-${y}px`, width: '100%' })
     return () => {
       window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
+      Object.assign(body, prev)
+      window.scrollTo(0, y)
     }
-  }, [onClose])
+  }, [])
+
+  // Focus the box without letting the browser scroll to it.
+  const input = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (kind) input.current?.focus({ preventScroll: true })
+  }, [kind])
 
   const pick = (k: Kind) => {
     setKind(k)
@@ -149,8 +166,8 @@ export function QuickAdd({ onClose, initial }: { onClose: () => void; initial?: 
           <textarea
             className="input qa-input"
             rows={kind === 'note' ? 6 : 2}
+            ref={input}
             value={text}
-            autoFocus
             onChange={(e) => {
               setText(e.target.value)
               setSaved(null)
