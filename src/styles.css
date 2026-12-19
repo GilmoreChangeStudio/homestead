@@ -2730,3 +2730,111 @@ textarea.input {
   margin: 4px 0 6px;
   font-size: 15px;
 }
+
+/* Quick add: a full page, not a pop-up. */
+.qa-page {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--paper);
+  overflow-y: auto;
+  padding: calc(14px + var(--safe-t)) 20px calc(40px + var(--safe-b));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.qa-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+}
+.qa-close {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+.qa-page .page-title {
+  margin: 0;
+}
+.qa-lead {
+  margin: -6px 0 0;
+  font-size: 17px;
+}
+.qa-choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 3px solid var(--rule);
+}
+.qa-choices button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.qa-emoji {
+  font-size: 28px;
+  width: 36px;
+  text-align: center;
+}
+.qa-txt {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.qa-txt b {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.qa-txt span {
+  color: var(--muted);
+  font-size: 15px;
+}
+.qa-go {
+  font-size: 26px;
+  color: var(--muted);
+}
+.qa-input {
+  font-size: 18px;
+}
+.qa-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.qa-page > * {
+  flex: none;
+}
+textarea.input.qa-input {
+  flex: none;
+  height: auto;
+  resize: none;
+}
+.qa-top .link {
+  border: 0;
+  background: none;
+  padding: 8px 0;
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--link);
+  cursor: pointer;
+}

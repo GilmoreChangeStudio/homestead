@@ -30,7 +30,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<string | undefined>()
   // Home-screen shortcuts open the app at /?add=grocery (or todo, note).
-  const [adding, setAdding] = useState<Kind | null>(() => {
+  const [adding, setAdding] = useState<Kind | 'menu' | null>(() => {
     const k = new URLSearchParams(location.search).get('add')
     if (k === 'grocery' || k === 'todo' || k === 'note') {
       history.replaceState(null, '', location.pathname)
@@ -109,7 +109,7 @@ export default function App() {
         <TabButton id="today" tab={tab} go={go} label="Today" icon={<Icon.sun />} />
         {(access.todos || access.groceries) && <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />}
         {(access.todos || access.groceries || access.notes) && (
-          <button className="fab" aria-label="Quick add" onClick={() => setAdding(access.todos ? 'todo' : access.groceries ? 'grocery' : 'note')}>
+          <button className="fab" aria-label="Quick add" onClick={() => setAdding('menu')}>
             +
           </button>
         )}
@@ -119,7 +119,7 @@ export default function App() {
 
       <PairApproveSheet />
       <ShareKeysSheet />
-      {adding && <QuickAdd initial={adding} onClose={() => setAdding(null)} />}
+      {adding && <QuickAdd initial={adding === 'menu' ? undefined : adding} onClose={() => setAdding(null)} />}
     </div>
   )
 }

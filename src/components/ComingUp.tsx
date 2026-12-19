@@ -193,7 +193,7 @@ function AllSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-function EventEditor({ event, onClose, initialDate }: { event: HomeEvent | null; onClose: () => void; initialDate?: string }) {
+export function EventEditor({ event, onClose, initialDate }: { event: HomeEvent | null; onClose: () => void; initialDate?: string }) {
   const access = useAccess()
   const [title, setTitle] = useState(event?.title ?? '')
   const [kind, setKind] = useState<EventKind>(event?.kind ?? 'appointment')
