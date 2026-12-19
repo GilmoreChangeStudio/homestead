@@ -28,6 +28,17 @@ export const Icon = {
       <path d="M10 20v-5h4v5" />
     </svg>
   ),
+  pin: ({ on }: { on?: boolean }) => (
+    <svg viewBox="0 0 24 24" {...stroke} fill={on ? 'currentColor' : 'none'}>
+      <path d="M9 4h6l-1 6 3 3H7l3-3z" />
+      <path d="M12 16v5" />
+    </svg>
+  ),
+  trash: () => (
+    <svg viewBox="0 0 24 24" {...stroke}>
+      <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+    </svg>
+  ),
   check: () => (
     <svg viewBox="0 0 24 24" {...stroke} strokeWidth={3.5}>
       <path d="M5 12l5 5 9-10" />
