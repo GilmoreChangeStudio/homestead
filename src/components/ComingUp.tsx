@@ -7,7 +7,7 @@ import { PrivateSwitch } from './Lists'
 import { Lock, Sheet, Switch, todayStr } from './ui'
 
 /** The Today card: the next couple of weeks, at a glance. */
-export function ComingUpCard({ emptyPrompt = false }: { emptyPrompt?: boolean }) {
+export function ComingUpCard({ emptyPrompt = false, limit = 5 }: { emptyPrompt?: boolean; limit?: number }) {
   const map = useStore((s) => s.events)
   const access = useAccess()
   const today = todayStr()
@@ -29,19 +29,19 @@ export function ComingUpCard({ emptyPrompt = false }: { emptyPrompt?: boolean })
           )}
           {items.length > 0 && (
             <button className="link" onClick={() => setAll(true)}>
-              Calendar
+              See all
             </button>
           )}
         </div>
       </div>
       {items.length ? (
-        <EventRows items={items.slice(0, 5)} today={today} onEdit={access.manage ? setEditing : undefined} />
+        <EventRows items={items.slice(0, limit)} today={today} onEdit={access.manage ? setEditing : undefined} />
       ) : (
         <div className="empty">Appointments, practices, a work trip, Grandma’s visit. Add what’s coming so nobody’s surprised.</div>
       )}
-      {items.length > 5 && (
-        <button className="textlink" style={{ paddingLeft: 0 }} onClick={() => setAll(true)}>
-          {items.length - 5} more
+      {items.length > limit && (
+        <button className="more" onClick={() => setAll(true)}>
+          {items.length - limit} more coming up
         </button>
       )}
       {all && <AllSheet onClose={() => setAll(false)} />}

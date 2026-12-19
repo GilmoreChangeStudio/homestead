@@ -12,6 +12,7 @@ import { useAuth } from './lib/sync'
 import { useAccess } from './lib/access'
 import { usePullToRefresh } from './lib/refresh'
 import { initKeys, useKeys } from './lib/keys'
+import { useNightMode } from './lib/night'
 import { KeysGate, PairApproveSheet, ShareKeysSheet } from './components/Keys'
 
 type Tab = 'today' | 'lists' | 'notes' | 'home'
@@ -23,6 +24,7 @@ export default function App() {
   const keys = useKeys()
   const access = useAccess()
   const pull = usePullToRefresh()
+  useNightMode(useStore((s) => s.settings.schedule))
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<string | undefined>()
   // Home-screen shortcuts open the app at /?add=grocery (or todo, note).
