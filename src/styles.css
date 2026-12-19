@@ -2663,3 +2663,70 @@ textarea.input {
 .dots i.on {
   background: var(--gold);
 }
+
+/* ---------- Refresh step 3: tabs, Plan, initial button ---------- */
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: -8px;
+}
+.page-head .page-title {
+  margin: 4px 0 0;
+}
+.me {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--teal);
+  color: #f5f0e8;
+  font: inherit;
+  font-weight: 800;
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.me svg {
+  width: 18px;
+  height: 18px;
+}
+:root[data-night] .me {
+  background: var(--gold);
+  color: #1f3e47;
+}
+@media (prefers-color-scheme: dark) {
+  .me {
+    background: var(--gold);
+    color: #1f3e47;
+  }
+}
+.day-events {
+  list-style: none;
+  margin: -6px 0 10px;
+  padding: 0 0 0 94px;
+  display: grid;
+  gap: 4px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.moved {
+  border-top-color: var(--gold);
+}
+.moved-list {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+  line-height: 1.45;
+}
+.moved-list b {
+  color: var(--ink);
+}
+.hint {
+  margin: 4px 0 6px;
+  font-size: 15px;
+}

@@ -5,80 +5,79 @@ import { live, store, uid, useStore } from '../lib/store'
 import type { Grocery, Repeat, Todo } from '../shared/model'
 import { addGrocery } from '../lib/groceries'
 import { useAccess } from '../lib/access'
-import { Dinners } from './Dinners'
+import { PageHead } from './PageHead'
+import type { Go } from './Today'
 import { AssigneePicker, AssigneeTag } from './Assign'
 import { useAssignees } from '../lib/people'
 import { Check, Lock, dueLabel, Sheet, Switch, todayStr, tomorrowStr, ymd } from './ui'
 
-type ListTab = 'todos' | 'groceries' | 'dinners'
+type ListTab = 'todos' | 'groceries'
 
-export function Lists({ initial }: { initial?: string }) {
+export function Lists({ initial, go }: { initial?: string; go: Go }) {
   const access = useAccess()
-  const tabs = (['todos', 'groceries', 'dinners'] as ListTab[]).filter((t) => (t === 'todos' ? access.todos : t === 'groceries' ? access.groceries : access.meals))
-  const [picked, setTab] = useState<ListTab>((initial as ListTab) || 'todos')
+  const tabs = (['todos', 'groceries'] as ListTab[]).filter((t) => (t === 'todos' ? access.todos : access.groceries))
+  // "todos:upcoming" opens To-do on its Upcoming list.
+  const [first, firstSub] = (initial ?? '').split(':')
+  const [picked, setTab] = useState<ListTab>((first as ListTab) || 'todos')
   const tab = tabs.includes(picked) ? picked : tabs[0]
   const todos = useStore((s) => s.todos)
   const groceries = useStore((s) => s.groceries)
-  const openTodos = useMemo(() => live(todos).filter((t) => !t.done).length, [todos])
+  const today = todayStr()
+  const nowTodos = useMemo(() => live(todos).filter((t) => !t.done && (!t.due || t.due <= today)).length, [todos, today])
   const openGroceries = useMemo(() => live(groceries).filter((g) => !g.checked && !g.stocked).length, [groceries])
   return (
     <div className="page">
-      <h1 className="page-title">Lists</h1>
+      <PageHead title="Lists" go={go} />
       {tabs.length > 1 && (
         <div className="tabs-inline" role="group" aria-label="List">
-          {access.todos && (
-            <button aria-pressed={tab === 'todos'} onClick={() => setTab('todos')}>
-              To-do {openTodos > 0 && <span className="count">{openTodos}</span>}
-            </button>
-          )}
-          {access.groceries && (
-            <button aria-pressed={tab === 'groceries'} onClick={() => setTab('groceries')}>
-              Groceries {openGroceries > 0 && <span className="count">{openGroceries}</span>}
-            </button>
-          )}
-          {access.meals && (
-            <button aria-pressed={tab === 'dinners'} onClick={() => setTab('dinners')}>
-              Dinners
-            </button>
-          )}
+          <button aria-pressed={tab === 'todos'} onClick={() => setTab('todos')}>
+            To-do {nowTodos > 0 && <span className="count">{nowTodos}</span>}
+          </button>
+          <button aria-pressed={tab === 'groceries'} onClick={() => setTab('groceries')}>
+            Groceries {openGroceries > 0 && <span className="count">{openGroceries}</span>}
+          </button>
         </div>
       )}
-      {tab === 'todos' ? <TodoList /> : tab === 'groceries' ? <GroceryList /> : tab === 'dinners' ? <Dinners /> : <div className="empty">Nothing shared here yet.</div>}
+      {tab === 'todos' ? (
+        <TodoList initial={firstSub === 'upcoming' || firstSub === 'repeats' ? firstSub : undefined} />
+      ) : tab === 'groceries' ? (
+        <GroceryList />
+      ) : (
+        <div className="empty">Nothing shared here yet.</div>
+      )}
     </div>
   )
 }
 
-type Bucket = 'anytime' | 'today' | 'tomorrow' | 'later' | 'repeats'
+/** Now: due today (repeats included) and anytime. Upcoming: dated to-dos after today. Repeats: every repeating to-do. */
+type Bucket = 'now' | 'upcoming' | 'repeats'
 
-/** Which list a to-do belongs in. Overdue ones stay on Today until they're done. */
-function bucketOf(t: Todo, today: string, tomorrow: string): Exclude<Bucket, 'repeats'> {
-  if (!t.due) return 'anytime'
-  if (t.due <= today) return 'today'
-  if (t.due === tomorrow) return 'tomorrow'
-  return 'later'
-}
-
-const BUCKET_LABEL: Record<Bucket, string> = { anytime: 'Anytime', today: 'Today', tomorrow: 'Tomorrow', later: 'Pick a day', repeats: 'Repeats' }
+const BUCKET_LABEL: Record<Bucket, string> = { now: 'Now', upcoming: 'Upcoming', repeats: 'Repeats' }
 const EMPTY: Record<Bucket, string> = {
-  anytime: 'Nothing here. Add things that can happen whenever.',
-  today: 'Nothing left for today. Enjoy it.',
-  tomorrow: 'Nothing for tomorrow yet.',
-  later: 'Nothing planned for later days yet. Pick a day above and add one.',
+  now: 'Nothing left for today. Enjoy it.',
+  upcoming: 'Nothing coming up yet. Pick a day above and add one.',
   repeats: 'Nothing repeats yet. Add the things that come back, like feeding the fish or trash night.',
 }
 
+/** Which tab a list from the edit sheet's "Move to" lives under. */
+const TAB_OF: Record<TodoListName, Bucket> = { anytime: 'now', today: 'now', tomorrow: 'upcoming', later: 'upcoming', repeats: 'repeats' }
+
+const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
+
 const MINE_KEY = 'homestead.todos.mine'
 
-function TodoList() {
+function TodoList({ initial }: { initial?: Bucket }) {
   const map = useStore((s) => s.todos)
   const access = useAccess()
   const people = useAssignees()
   const [text, setText] = useState('')
-  const [bucket, setBucket] = useState<Bucket>('today')
+  const [bucket, setBucket] = useState<Bucket>(initial ?? 'now')
+  // Under Now, whether a new to-do is for today or for whenever.
+  const [nowWhen, setNowWhen] = useState<'today' | 'anytime'>('today')
   const [repeatKind, setRepeatKind] = useState<Repeat>('daily')
   // Which weekday a weekly repeat lands on (0 = Sunday). Starts on today's.
   const [repeatDow, setRepeatDow] = useState(() => new Date().getDay())
-  // The day a "Pick a day" to-do is for. Empty means the first of the pills.
+  // The day an Upcoming to-do is for. Empty means tomorrow.
   const [laterDay, setLaterDay] = useState('')
   const [forWho, setForWho] = useState<string | undefined>()
   const [picking, setPicking] = useState(false)
@@ -115,29 +114,30 @@ function TodoList() {
 
   const { groups, done } = useMemo(() => {
     const all = live(map).filter((t) => !mine || t.assignee === access.userId)
-    const groups: Record<Bucket, Todo[]> = { anytime: [], today: [], tomorrow: [], later: [], repeats: [] }
-    for (const t of all.filter((t) => !t.done)) {
-      const b = bucketOf(t, today, tomorrow)
-      // Repeating to-dos live only under Repeats, so moving one there really moves it.
-      if (!t.repeat) groups[b].push(t)
-    }
-    for (const list of Object.values(groups)) list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.updatedAt - b.updatedAt)
-    // Every repeating to-do, in the order they next come up.
-    groups.repeats = all.filter((t) => t.repeat && !t.done).sort((a, b) => (a.due || '').localeCompare(b.due || '') || a.title.localeCompare(b.title))
+    const open = all.filter((t) => !t.done)
+    const byDue = (a: Todo, b: Todo) => (a.due || '9999').localeCompare(b.due || '9999') || a.updatedAt - b.updatedAt
+    // A repeat lives under Repeats, and also shows here on the day it's due. Checking it
+    // moves it to its next date, so it drops back out of Now until then.
+    const today_ = open.filter((t) => t.due && t.due <= today).sort(byDue)
+    const anytime = open.filter((t) => !t.due && !t.repeat).sort(byDue)
+    const upcoming = open.filter((t) => !t.repeat && t.due && t.due > today).sort(byDue)
+    const repeats = open.filter((t) => t.repeat).sort((a, b) => (a.due || '').localeCompare(b.due || '') || a.title.localeCompare(b.title))
     const done = all.filter((t) => t.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))
-    return { groups, done }
-  }, [map, today, tomorrow, mine, access.userId])
-  const open = groups[bucket]
-  const buckets: Bucket[] = ['anytime', 'today', 'tomorrow', 'later', 'repeats']
-  const days = laterDays(today)
-  const pickedDay = laterDay && laterDay > tomorrow ? laterDay : days[0]
+    return { groups: { today: today_, anytime, upcoming, repeats }, done }
+  }, [map, today, mine, access.userId])
+  const buckets: Bucket[] = ['now', 'upcoming', 'repeats']
+  const days = [tomorrow, ...laterDays(today)]
+  const pickedDay = laterDay && laterDay >= tomorrow ? laterDay : tomorrow
   const weeklyKind = repeatKind === 'weekly' || repeatKind === 'biweekly'
-  // The Repeats badge counts what's still to do today, like the other tabs.
-  // Repeats has no count: they already count on Today when they're due, and the room is tight.
-  // "Pick a day" has none either: those aren't due yet, and it keeps Repeats in view.
-  const countOf = (b: Bucket) => (b === 'repeats' || b === 'later' ? 0 : groups[b].length)
-  // Instead, a dot says something under Repeats is due today and not done yet.
-  const repeatsDue = groups.repeats.filter((t) => !t.due || t.due <= today).length
+  // Only Now counts: it's what's on your plate (the same number Today shows).
+  const countOf = (b: Bucket) => (b === 'now' ? groups.today.length + groups.anytime.length : 0)
+  const shown = bucket === 'now' ? groups.today.length + groups.anytime.length : groups[bucket].length
+  // Upcoming, grouped by day.
+  const upcomingByDay = useMemo(() => {
+    const g = new Map<string, Todo[]>()
+    for (const t of groups.upcoming) g.set(t.due!, [...(g.get(t.due!) ?? []), t])
+    return [...g.entries()]
+  }, [groups.upcoming])
 
   const add = () => {
     const title = text.trim()
@@ -148,17 +148,7 @@ function TodoList() {
       title,
       done: false,
       due:
-        bucket === 'repeats'
-          ? weeklyKind
-            ? nextWeekday(today, repeatDow)
-            : today
-          : bucket === 'today'
-            ? today
-            : bucket === 'tomorrow'
-              ? tomorrow
-              : bucket === 'later'
-                ? pickedDay
-                : undefined,
+        bucket === 'repeats' ? (weeklyKind ? nextWeekday(today, repeatDow) : today) : bucket === 'upcoming' ? pickedDay : nowWhen === 'today' ? today : undefined,
       repeat: bucket === 'repeats' ? repeatKind : undefined,
       // In "Mine", a new to-do is yours unless you picked someone, so it doesn't vanish.
       assignee: forWho ?? (mine ? access.userId : undefined),
@@ -191,11 +181,20 @@ function TodoList() {
           >
             {BUCKET_LABEL[b]}
             {countOf(b) > 0 && <span className="count">{countOf(b)}</span>}
-            {b === 'repeats' && repeatsDue > 0 && <span className="due-dot" aria-label="Some due today" />}
           </button>
         ))}
       </div>
-      {bucket === 'later' && <DayPicker days={days} value={pickedDay} onChange={setLaterDay} tomorrow={tomorrow} />}
+      {bucket === 'now' && (
+        <div className="pills" role="group" aria-label="For when" style={{ margin: '4px 0 8px' }}>
+          <button className="small" aria-pressed={nowWhen === 'today'} onClick={() => setNowWhen('today')}>
+            Today
+          </button>
+          <button className="small" aria-pressed={nowWhen === 'anytime'} onClick={() => setNowWhen('anytime')}>
+            Anytime
+          </button>
+        </div>
+      )}
+      {bucket === 'upcoming' && <DayPicker days={days} value={pickedDay} onChange={setLaterDay} tomorrow={today} />}
       <form
         className="add"
         onSubmit={(e) => {
@@ -207,15 +206,13 @@ function TodoList() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={
-            bucket === 'anytime'
-              ? 'Add a to-do for anytime'
-              : bucket === 'today'
+            bucket === 'now'
+              ? nowWhen === 'today'
                 ? 'Add a to-do for today'
-                : bucket === 'repeats'
-                  ? 'Add something that repeats'
-                  : bucket === 'later'
-                    ? `Add a to-do for ${days.includes(pickedDay) ? weekdayName(pickedDay) : dueLabel(pickedDay)?.text}`
-                    : 'Add a to-do for tomorrow'
+                : 'Add a to-do for anytime'
+              : bucket === 'repeats'
+                ? 'Add something that repeats'
+                : `Add a to-do for ${pickedDay === tomorrow ? 'tomorrow' : days.includes(pickedDay) ? weekdayName(pickedDay) : dueLabel(pickedDay)?.text}`
           }
           aria-label="New to-do"
         />
@@ -261,22 +258,43 @@ function TodoList() {
           }}
         />
       )}
-      {bucket === 'today' && repeatsDue > 0 && (
-        <button className="textlink repeats-hint" onClick={() => setBucket('repeats')}>
-          ↻ {repeatsDue} repeating {repeatsDue === 1 ? 'to-do' : 'to-dos'} due today →
-        </button>
+      {bucket === 'repeats' && groups.repeats.length > 0 && <p className="muted hint">Each one shows up under Now on the day it’s due.</p>}
+      {shown === 0 && <div className="empty">{mine ? 'Nothing here is assigned to you.' : EMPTY[bucket]}</div>}
+      {bucket === 'now' && (
+        <>
+          {groups.today.length > 0 && groups.anytime.length > 0 && <div className="eyebrow aisle">Today</div>}
+          <ul className="rows">
+            {groups.today.map((t) => (
+              <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} inBucket />
+            ))}
+          </ul>
+          {groups.anytime.length > 0 && <div className="eyebrow aisle">Anytime</div>}
+          <ul className="rows">
+            {groups.anytime.map((t) => (
+              <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} />
+            ))}
+          </ul>
+        </>
       )}
-      {open.length === 0 && <div className="empty">{mine ? 'Nothing here is assigned to you.' : EMPTY[bucket]}</div>}
-      <ul className="rows">
-        {open.map((t) => (
-          bucket === 'repeats' ? (
-            <RepeatRow key={t.id} t={t} today={today} onEdit={() => setEditing(t)} />
-          ) : (
-            <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} inBucket={bucket === 'today' || bucket === 'tomorrow'} />
-          )
+      {bucket === 'upcoming' &&
+        upcomingByDay.map(([d, list]) => (
+          <div key={d}>
+            <div className="eyebrow aisle">{d === tomorrow ? 'Tomorrow' : longDay(d)}</div>
+            <ul className="rows">
+              {list.map((t) => (
+                <TodoRow key={t.id} t={t} onEdit={() => setEditing(t)} inBucket />
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
-      {done.length > 0 && bucket !== 'repeats' && (
+      {bucket === 'repeats' && (
+        <ul className="rows">
+          {groups.repeats.map((t) => (
+            <RepeatRow key={t.id} t={t} today={today} onEdit={() => setEditing(t)} />
+          ))}
+        </ul>
+      )}
+      {done.length > 0 && bucket === 'now' && (
         <>
           <div className="card-head" style={{ marginTop: 18, marginBottom: 0 }}>
             <span className="eyebrow">Done</span>
@@ -297,7 +315,7 @@ function TodoList() {
           moved={moved}
           onDone={() => setMoved(null)}
           onShow={() => {
-            setBucket(moved.to)
+            setBucket(TAB_OF[moved.to])
             setMoved(null)
           }}
         />

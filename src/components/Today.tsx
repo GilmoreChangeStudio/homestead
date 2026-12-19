@@ -16,11 +16,13 @@ import { ComingUpCard } from './ComingUp'
 import { ChangesCard } from './Notify'
 import { ago, useFlash, useLatestFromOthers } from './live'
 import { AuthSheet } from './Household'
+import { MeButton } from './PageHead'
+import { MovedCard } from './Moved'
 import { eventLine, kindEmoji } from '../lib/events'
 import type { HomeEvent } from '../shared/model'
 import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
 
-export type Go = (tab: 'today' | 'lists' | 'notes' | 'home', sub?: string) => void
+export type Go = (tab: 'today' | 'lists' | 'plan' | 'notes' | 'home', sub?: string) => void
 
 const PHASE_WORD: Record<Phase, string> = { morning: 'morning', midday: 'afternoon', pickup: 'afternoon', evening: 'evening' }
 const GREETING: Record<Phase, string> = { morning: 'Good morning', midday: 'Good afternoon', pickup: 'Good afternoon', evening: 'Good evening' }
@@ -107,6 +109,7 @@ export function Today({ go }: { go: Go }) {
               {sync === 'syncing' ? 'Syncing' : sync === 'offline' ? 'Offline' : sync === 'error' ? 'Not synced' : 'Synced'}
             </span>
           )}
+          <MeButton go={go} />
         </span>
       </header>
 
@@ -138,6 +141,7 @@ export function Today({ go }: { go: Go }) {
       <LiveLine />
 
       <div className="stack today-stack">
+        <MovedCard />
         <ChangesCard />
 
         {phase === 'morning' && (
@@ -265,14 +269,14 @@ function Strip({
     if (access.todos) {
       const left = todos.filter((t) => !t.repeat).length
       items.push({ key: 'left', big: String(left), small: 'left today', onClick: () => go('lists', 'todos') })
-      items.push({ key: 'tmrw', big: String(tomorrowTodos.length), small: 'due tomorrow', onClick: () => go('lists', 'todos') })
+      items.push({ key: 'tmrw', big: String(tomorrowTodos.length), small: 'due tomorrow', onClick: () => go('lists', 'todos:upcoming') })
     }
-    if (dinner) items.push({ key: 'dinner', big: dinner, small: 'tomorrow night', onClick: () => go('lists', 'dinners') })
+    if (dinner) items.push({ key: 'dinner', big: dinner, small: 'tomorrow night', onClick: () => go('plan') })
     if (forecast?.tomorrow && items.length < 3) items.push({ key: 'wx', big: `${toUnit(forecast.tomorrow.hi, units)}°`, small: 'high tomorrow' })
   } else {
     if (forecast) items.push({ key: 'wx', big: `${toUnit(forecast.current.temp, units)}°`, small: 'now' })
     if (access.todos) items.push({ key: 'todos', big: String(todos.length), small: todos.length === 1 ? 'to-do' : 'to-dos', onClick: () => go('lists', 'todos') })
-    if (dinner) items.push({ key: 'dinner', big: dinner, small: 'tonight', onClick: () => go('lists', 'dinners') })
+    if (dinner) items.push({ key: 'dinner', big: dinner, small: 'tonight', onClick: () => go('plan') })
     if (access.groceries && items.length < 3) items.push({ key: 'groc', big: String(groceries), small: 'groceries', onClick: () => go('lists', 'groceries') })
   }
   const shown = items.slice(0, 3)
@@ -725,7 +729,7 @@ function DinnerCard({ date, when, go }: { date: string; when: 'today' | 'tomorro
     <section className="card dinner" aria-label={`Dinner ${when}`}>
       <div className="card-head">
         <span className="eyebrow">{title}</span>
-        <button className="link" onClick={() => go('lists', 'dinners')}>
+        <button className="link" onClick={() => go('plan')}>
           See all
         </button>
       </div>
@@ -769,7 +773,7 @@ function DinnerCard({ date, when, go }: { date: string; when: 'today' | 'tomorro
               </button>
             </div>
           ) : (
-            <button className="btn ghost block" onClick={() => go('lists', 'dinners')}>
+            <button className="btn ghost block" onClick={() => go('plan')}>
               Plan this week’s dinners
             </button>
           )}

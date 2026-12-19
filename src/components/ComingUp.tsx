@@ -7,27 +7,38 @@ import { PrivateSwitch } from './Lists'
 import { Lock, Sheet, Switch, todayStr } from './ui'
 
 /** The Today card: the next couple of weeks, at a glance. */
-export function ComingUpCard({ emptyPrompt = false, limit = 5 }: { emptyPrompt?: boolean; limit?: number }) {
+export function ComingUpCard({
+  emptyPrompt = false,
+  limit = 5,
+  after,
+  title = 'Coming up',
+}: {
+  emptyPrompt?: boolean
+  limit?: number
+  /** Only what starts after this day (Plan already shows the week above it). */
+  after?: string
+  title?: string
+}) {
   const map = useStore((s) => s.events)
   const access = useAccess()
   const today = todayStr()
   const d = new Date()
   const nowHM = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  const items = useMemo(() => upcoming(map, today, 14, nowHM), [map, today, nowHM])
+  const items = useMemo(() => (after ? allAhead(map, today).filter((e) => e.date > after) : upcoming(map, today, 14, nowHM)), [map, today, nowHM, after])
   const [all, setAll] = useState(false)
   const [editing, setEditing] = useState<HomeEvent | 'new' | null>(null)
   if (!items.length && !(emptyPrompt && access.manage)) return null
   return (
-    <section className="card" aria-label="Coming up">
+    <section className="card" aria-label={title}>
       <div className="card-head">
-        <h2>Coming up</h2>
+        <h2>{title}</h2>
         <div style={{ display: 'flex', gap: 14 }}>
           {access.manage && (
             <button className="link" onClick={() => setEditing('new')}>
               + Add
             </button>
           )}
-          {items.length > 0 && (
+          {(items.length > 0 || after) && (
             <button className="link" onClick={() => setAll(true)}>
               See all
             </button>
@@ -37,7 +48,9 @@ export function ComingUpCard({ emptyPrompt = false, limit = 5 }: { emptyPrompt?:
       {items.length ? (
         <EventRows items={items.slice(0, limit)} today={today} onEdit={access.manage ? setEditing : undefined} />
       ) : (
-        <div className="empty">Appointments, practices, a work trip, Grandma’s visit. Add what’s coming so nobody’s surprised.</div>
+        <div className="empty">
+          {after ? 'Nothing on the calendar past this week yet.' : 'Appointments, practices, a work trip, Grandma’s visit. Add what’s coming so nobody’s surprised.'}
+        </div>
       )}
       {items.length > limit && (
         <button className="more" onClick={() => setAll(true)}>

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Household, PENDING_JOIN } from './components/Household'
 import { SaveBar } from './components/Account'
 import { Lists } from './components/Lists'
 import { Notes } from './components/Notes'
+import { Plan } from './components/Plan'
+import { MOVED_KEY } from './components/Moved'
 import { Onboarding } from './components/Onboarding'
 import { QuickAdd, type Kind } from './components/QuickAdd'
 import { Today, type Go } from './components/Today'
@@ -15,7 +17,7 @@ import { initKeys, useKeys } from './lib/keys'
 import { useNightMode } from './lib/night'
 import { KeysGate, PairApproveSheet, ShareKeysSheet } from './components/Keys'
 
-type Tab = 'today' | 'lists' | 'notes' | 'home'
+type Tab = 'today' | 'lists' | 'plan' | 'notes' | 'home'
 
 export default function App() {
   const onboarded = useStore((s) => s.onboarded)
@@ -47,6 +49,18 @@ export default function App() {
     store.set({ onboarded: true })
     go(sessionStorage.getItem(PENDING_JOIN) ? 'home' : 'today')
   }, [go])
+
+  // Someone new to the app never had the old layout, so the "here's what moved" card skips them.
+  const startedOnboarded = useRef(onboarded)
+  useEffect(() => {
+    if (onboarded && !startedOnboarded.current) {
+      try {
+        localStorage.setItem(MOVED_KEY, '1')
+      } catch {
+        /* private mode */
+      }
+    }
+  }, [onboarded])
 
   // Signed in on this device and already in a household: skip the intro.
   useEffect(() => {
@@ -84,22 +98,23 @@ export default function App() {
       </div>
       <div key={`${tab}:${sub ?? ''}`} style={pull.pull ? { transform: `translateY(${pull.pull * 0.6}px)` } : undefined}>
         {tab === 'today' && <Today go={go} />}
-        {tab === 'lists' && <Lists initial={sub} />}
-        {tab === 'notes' && <Notes />}
+        {tab === 'lists' && <Lists initial={sub} go={go} />}
+        {tab === 'plan' && <Plan go={go} />}
+        {tab === 'notes' && <Notes go={go} />}
         {tab === 'home' && <Household focus={sub} />}
       </div>
 
       <SaveBar />
       <nav className="tabbar" aria-label="Main">
         <TabButton id="today" tab={tab} go={go} label="Today" icon={<Icon.sun />} />
-        {(access.todos || access.groceries || access.meals) && <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />}
+        {(access.todos || access.groceries) && <TabButton id="lists" tab={tab} go={go} label="Lists" icon={<Icon.list />} />}
         {(access.todos || access.groceries || access.notes) && (
           <button className="fab" aria-label="Quick add" onClick={() => setAdding(access.todos ? 'todo' : access.groceries ? 'grocery' : 'note')}>
             +
           </button>
         )}
+        {(access.meals || access.events) && <TabButton id="plan" tab={tab} go={go} label="Plan" icon={<Icon.calendar />} />}
         {access.notes && <TabButton id="notes" tab={tab} go={go} label="Notes" icon={<Icon.note />} />}
-        <TabButton id="home" tab={tab} go={go} label="Household" icon={<Icon.home />} />
       </nav>
 
       <PairApproveSheet />

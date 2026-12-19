@@ -21,6 +21,12 @@ export const Icon = {
       <path d="M15 3v4h4M9 12h6M9 16h4" />
     </svg>
   ),
+  calendar: () => (
+    <svg viewBox="0 0 24 24" {...stroke}>
+      <rect x="4" y="5" width="16" height="16" rx="2" />
+      <path d="M4 10h16M9 3v4M15 3v4M8 14h2M14 14h2M8 17h2" />
+    </svg>
+  ),
   home: () => (
     <svg viewBox="0 0 24 24" {...stroke}>
       <path d="M3 11l9-7 9 7" />
