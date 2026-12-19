@@ -3,7 +3,7 @@ import { live, store, uid, useStore } from '../lib/store'
 import type { Note } from '../shared/model'
 import { useAccess } from '../lib/access'
 import { PrivateSwitch } from './Lists'
-import { Lock, Sheet, Switch, timeAgo } from './ui'
+import { Icon, Lock, Sheet, Switch, timeAgo } from './ui'
 
 export function Notes() {
   const map = useStore((s) => s.notes)
@@ -66,10 +66,10 @@ export function Notes() {
               </span>
               <div className="actions">
                 <button aria-label={n.pinned ? 'Unpin' : 'Pin'} onClick={() => store.update('notes', n.id, { pinned: !n.pinned })}>
-                  {n.pinned ? '📌' : '📍'}
+                  <Icon.pin on={n.pinned} />
                 </button>
                 <button aria-label="Delete note" onClick={() => store.remove('notes', n.id)}>
-                  🗑️
+                  <Icon.trash />
                 </button>
               </div>
             </div>

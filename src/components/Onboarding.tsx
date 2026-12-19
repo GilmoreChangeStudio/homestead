@@ -107,14 +107,16 @@ function PreviewCard() {
   return (
     <div className="preview" aria-hidden>
       <div className="preview-top">
-        <span className="preview-temp">☀️ 41°</span>
-        <span className="preview-meta">High 56° · rain at 3 PM</span>
+        <span className="preview-temp">7:15<small>AM</small></span>
+        <span className="preview-meta">
+          <b>45 min</b>to drop-off
+        </span>
       </div>
-      <div className="preview-line">☔ Rain around pickup. Umbrellas by the door.</div>
-      <div className="chips" style={{ marginTop: 10 }}>
-        <span className="chip">🧥 Warm jacket</span>
-        <span className="chip">👖 Long pants</span>
-        <span className="chip">☔ Rain boots</span>
+      <div className="preview-line">
+        Rain around pickup. <span className="mk">Umbrellas by the door.</span>
+      </div>
+      <div className="preview-wear">
+        <b>Mia: cool and damp</b> Warm jacket, long pants, rain boots
       </div>
     </div>
   )
