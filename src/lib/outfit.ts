@@ -157,22 +157,24 @@ export interface HeadsUp {
   text: string
 }
 
-/** One short line for the top of the Today screen. */
-export function headsUp(c: DayConditions, hours: Hour[]): HeadsUp | null {
-  if (c.snow) return { emoji: '❄️', text: 'Snow today. Leave extra time and grab the boots.' }
-  if (c.morningFeels <= 20) return { emoji: '🥶', text: 'Bitter cold this morning. Warm up the car.' }
+/** One short line for the top of the Today screen, about today or tomorrow. */
+export function headsUp(c: DayConditions, hours: Hour[], day: 'today' | 'tomorrow' = 'today'): HeadsUp | null {
+  const t = day === 'today'
+  const d = t ? 'today' : 'tomorrow'
+  if (c.snow) return { emoji: '❄️', text: `Snow ${d}. Leave extra time and grab the boots.` }
+  if (c.morningFeels <= 20) return { emoji: '🥶', text: `Bitter cold ${t ? 'this' : 'tomorrow'} morning. Warm up the car.` }
   if (c.rainStartHour !== undefined) {
     const h = c.rainStartHour
-    const when = h >= 14 && h <= 16 ? 'around pickup' : h < 10 ? 'this morning' : `from ${hourLabel(h)}`
+    const when = h >= 14 && h <= 16 ? `around pickup${t ? '' : ' tomorrow'}` : h < 10 ? `${t ? 'this' : 'tomorrow'} morning` : `${t ? '' : 'tomorrow '}from ${hourLabel(h)}`
     return { emoji: '☔', text: `Rain ${when}. Umbrellas by the door.` }
   }
   const storm = hours.find((h) => h.hour >= 7 && h.hour <= 20 && h.code >= 95)
-  if (storm) return { emoji: '⛈️', text: `Storms possible around ${hourLabel(storm.hour)}.` }
+  if (storm) return { emoji: '⛈️', text: `Storms possible ${t ? '' : 'tomorrow '}around ${hourLabel(storm.hour)}.` }
   if (c.afternoonFeels - c.morningFeels >= 20)
-    return { emoji: '🌡️', text: `Big swing today: ${Math.round(c.morningFeels)}° to ${Math.round(c.afternoonFeels)}°. Layers.` }
-  if (c.uvMax >= 7) return { emoji: '🧴', text: 'Strong sun today. Sunscreen before they leave.' }
-  if (c.afternoonFeels >= 90) return { emoji: '💧', text: 'Hot afternoon. Send extra water.' }
+    return { emoji: '🌡️', text: `Big swing ${d}: ${Math.round(c.morningFeels)}° to ${Math.round(c.afternoonFeels)}°. Layers.` }
+  if (c.uvMax >= 7) return { emoji: '🧴', text: `Strong sun ${d}. Sunscreen before they leave.` }
+  if (c.afternoonFeels >= 90) return { emoji: '💧', text: `Hot afternoon ${d}. Send extra water.` }
   if (hours.some((h) => isRainCode(h.code) && h.hour >= 7 && h.hour <= 18) && c.rainChance >= 30)
-    return { emoji: '🌦️', text: 'A few showers around. Pack a light rain layer.' }
+    return { emoji: '🌦️', text: `A few showers ${d}. Pack a light rain layer.` }
   return null
 }

@@ -15,7 +15,7 @@ import type { Go } from './Today'
 
 const WATCHED: CollectionName[] = ['groceries', 'todos', 'plan', 'events', 'notes']
 
-function ago(ms: number, now: number) {
+export function ago(ms: number, now: number) {
   const m = Math.max(0, Math.round((now - ms) / 60000))
   if (m < 1) return 'just now'
   if (m < 60) return `${m} min ago`
@@ -25,7 +25,7 @@ function ago(ms: number, now: number) {
 }
 
 /** The most recent change someone else made, in a few words. */
-function useLatestFromOthers() {
+export function useLatestFromOthers() {
   const s = useStore((x) => x)
   const { user } = useAuth()
   return useMemo(() => {
@@ -61,7 +61,7 @@ const openedAt = Date.now()
 const SETTLE = 4000
 
 /** Adds a short flash when `value` changes while you're looking. */
-function useFlash(value: string) {
+export function useFlash(value: string) {
   const prev = useRef(value)
   const [on, setOn] = useState(false)
   useEffect(() => {

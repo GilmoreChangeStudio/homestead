@@ -35,6 +35,12 @@ describe('outfit', () => {
     expect(c.rainStartHour).toBe(15)
     expect(headsUp(c, [])!.text).toMatch(/around pickup/)
   })
+  it('heads-up for tomorrow says tomorrow, not today', () => {
+    const snow = headsUp(cond({ snow: true }), [], 'tomorrow')!.text
+    expect(snow).toMatch(/^Snow tomorrow\./)
+    expect(snow).not.toMatch(/today/)
+    expect(headsUp(cond({ snow: true }), [])!.text).toMatch(/^Snow today\./)
+  })
 })
 
 describe('aisles', () => {

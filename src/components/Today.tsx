@@ -1,12 +1,11 @@
-import { useMemo, useState } from 'react'
-import { completion, formatTime, ymd, isSchoolDay, minutes, phaseAt, phasesFor, scheduleOf, type Phase } from '../lib/day'
+import { useEffect, useMemo, useState } from 'react'
+import { completion, formatTime, ymd, isSchoolDay, minutes, phaseAt, scheduleOf, type Phase } from '../lib/day'
 import { headsUp, outfitFor, summarize, type HeadsUp } from '../lib/outfit'
 import { live, store, uid, useStore } from '../lib/store'
 import { useAuth, useMyName, useSyncStatus } from '../lib/sync'
 import { useForecast } from '../lib/useForecast'
-import { describe, hourLabel, isRainCode, toUnit, weatherEmoji, type Forecast } from '../lib/weather'
-import { addGrocery } from '../lib/groceries'
-import type { Grocery, Kid, Settings, Todo } from '../shared/model'
+import { describe, hourLabel, isRainCode, isSnowCode, toUnit, weatherEmoji, type Forecast } from '../lib/weather'
+import type { Kid, Settings, Todo } from '../shared/model'
 import { AssigneeTag } from './Assign'
 import { KidEditor } from './Pickers'
 import { useAccess } from '../lib/access'
@@ -15,7 +14,7 @@ import { CookTag, PlanSheet, planDinner } from './Dinners'
 import { siteName } from '../lib/meals'
 import { ComingUpCard } from './ComingUp'
 import { ChangesCard } from './Notify'
-import { Glance } from './Glance'
+import { ago, useFlash, useLatestFromOthers } from './Glance'
 import { AuthSheet } from './Household'
 import { eventLine, kindEmoji } from '../lib/events'
 import type { HomeEvent } from '../shared/model'
@@ -23,20 +22,32 @@ import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
 
 export type Go = (tab: 'today' | 'lists' | 'notes' | 'home', sub?: string) => void
 
-const HERO: Record<Phase, { bg: string; night: boolean; hi: string }> = {
-  morning: { bg: 'linear-gradient(160deg,#ffe6b8 0%,#ffc070 48%,#f4845f 100%)', night: false, hi: 'Good morning' },
-  midday: { bg: 'linear-gradient(160deg,#d6ecff 0%,#a7d3f2 45%,#ffd9a0 100%)', night: false, hi: 'Good afternoon' },
-  pickup: { bg: 'linear-gradient(160deg,#ffe0b0 0%,#f6b37a 45%,#e9867a 100%)', night: false, hi: 'Pickup time' },
-  evening: { bg: 'linear-gradient(160deg,#25285a 0%,#3b2d6a 55%,#6b3e6c 100%)', night: true, hi: 'Good evening' },
+const PHASE_WORD: Record<Phase, string> = { morning: 'morning', midday: 'afternoon', pickup: 'afternoon', evening: 'evening' }
+const GREETING: Record<Phase, string> = { morning: 'Good morning', midday: 'Good afternoon', pickup: 'Good afternoon', evening: 'Good evening' }
+
+/** The current time, ticking. */
+function useNow(stepMs = 15_000) {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), stepMs)
+    return () => clearInterval(t)
+  }, [stepMs])
+  return now
+}
+
+/** "Bitter cold this morning. Warm up the car." → first sentence, then the highlighted rest. */
+function splitHeadline(text: string): [string, string] {
+  const m = text.match(/^(.+?[.!?:])\s+(.+)$/)
+  return m ? [m[1], m[2]] : ['', text]
 }
 
 export function Today({ go }: { go: Go }) {
   const settings = useStore((s) => s.settings)
   const kidsMap = useStore((s) => s.kids)
   const todosMap = useStore((s) => s.todos)
-  const groceriesMap = useStore((s) => s.groceries)
-  const notesMap = useStore((s) => s.notes)
   const eventsMap = useStore((s) => s.events)
+  const plan = useStore((s) => s.plan)
+  const meals = useStore((s) => s.meals)
   const family = useStore((s) => s.family)
   const { user, ready: authReady, available: authAvailable } = useAuth()
   const myNameNow = useMyName()
@@ -45,17 +56,15 @@ export function Today({ go }: { go: Go }) {
   const { forecast, error } = useForecast(settings.place)
   const access = useAccess()
 
-  const now = new Date()
-  const nowPhase = phaseAt(now, settings.schedule)
-  const [picked, setPicked] = useState<Phase | null>(null)
-  const phases = phasesFor(now, settings.schedule)
-  const phase = picked && phases.some((p) => p.id === picked) ? picked : nowPhase
-  const hero = HERO[nowPhase]
+  const now = useNow()
+  const phase = phaseAt(now, settings.schedule)
   const units = settings.units
   const today = todayStr()
   const tomorrow = tomorrowStr()
   const schoolToday = isSchoolDay(settings.schedule, now)
-  const schoolTomorrow = isSchoolDay(settings.schedule, new Date(Date.now() + 864e5))
+  const schoolTomorrow = isSchoolDay(settings.schedule, new Date(now.getTime() + 864e5))
+  const scheduleOn = scheduleOf(settings.schedule).enabled
+  const evening = phase === 'evening'
 
   const kids = useMemo(() => live(kidsMap).sort((a, b) => a.name.localeCompare(b.name)), [kidsMap])
   const todos = useMemo(
@@ -66,33 +75,27 @@ export function Today({ go }: { go: Go }) {
     [todosMap, today],
   )
   const tomorrowTodos = useMemo(() => live(todosMap).filter((t) => !t.done && t.due === tomorrow), [todosMap, tomorrow])
-  const groceries = useMemo(() => live(groceriesMap).filter((g) => !g.checked && !g.stocked), [groceriesMap])
-  const notes = useMemo(
-    () => live(notesMap).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt - a.createdAt),
-    [notesMap],
-  )
 
   const alert =
     pickAlert(phase, forecast, settings, schoolToday, schoolTomorrow) ?? (access.events ? eventAlert(phase, eventsMap, now) : null)
-  const comingUp = (emptyPrompt = false) => access.events && <ComingUpCard emptyPrompt={emptyPrompt} />
   const firstName = myNameNow?.split(' ')[0]
-  const dateLine = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
-  const hi = nowPhase === 'morning' && now.getHours() < 5 ? 'Up early' : nowPhase === 'pickup' && !firstName ? 'Afternoon' : hero.hi
+  const weekday = now.toLocaleDateString(undefined, { weekday: 'long' })
+  const [lead, mark] = alert ? splitHeadline(alert.text) : [`${GREETING[phase]}${firstName ? ',' : '.'}`, firstName ? `${firstName}.` : '']
+  const dek = weatherDek(forecast, units, evening, error, !!settings.place)
 
-  const weather = <WeatherCard forecast={forecast} error={error} units={units} hasPlace={!!settings.place} go={go} />
-  const grocery = access.groceries && (
-    <GroceryPeek groceries={groceries} go={go} title={phase === 'midday' || phase === 'pickup' ? 'On the way home?' : 'Groceries'} />
-  )
-  const notesCard = access.notes && notes.length > 0 && <NotesPeek notes={notes} go={go} />
-  const dinner = (when: 'today' | 'tomorrow') => access.meals && <DinnerCard date={when === 'today' ? today : tomorrow} when={when} go={go} />
-  const todoCard = (title?: string) => access.todos && <TodoCard todos={todos} go={go} title={title} />
-  const dress = (key: string, tmrw: boolean) => access.outfits && <DressCard key={key} kids={kids} forecast={forecast} defaultTomorrow={tmrw} />
+  const dinner = dinnerLabel(evening ? tomorrow : today, plan, meals)
 
   return (
     <>
-      <header className={`hero${hero.night ? ' night' : ''}`} style={{ ['--hero' as string]: hero.bg }}>
-        <div className="hero-top">
+      <header className="mast">
+        <span className="logo">
+          <svg viewBox="0 0 34 34" aria-hidden>
+            <circle cx="17" cy="17" r="17" fill="#d9a441" />
+            <path d="M8 17l9-7 9 7M11 16v9h12v-9" fill="none" stroke="#264e59" strokeWidth="2.6" strokeLinejoin="round" />
+          </svg>
           <span>{family?.name || 'The Homestead'}</span>
+        </span>
+        <span className="side">
           {!user && authReady && authAvailable && (
             <button className="hero-login" onClick={() => setLoggingIn(true)}>
               Log in
@@ -104,84 +107,64 @@ export function Today({ go }: { go: Go }) {
               {sync === 'syncing' ? 'Syncing' : sync === 'offline' ? 'Offline' : sync === 'error' ? 'Not synced' : 'Synced'}
             </span>
           )}
-        </div>
-        <h1>
-          {hi}
-          {firstName ? `, ${firstName}` : ''}.
-        </h1>
-        <div className="date">
-          {dateLine}
-          {!schoolToday && scheduleOf(settings.schedule).enabled && <span className="tag">No school</span>}
-        </div>
-        {alert && (
-          <div className="headsup" role="status">
-            <span className="e" aria-hidden>
-              {alert.emoji}
-            </span>
-            <span>{alert.text}</span>
-          </div>
-        )}
+        </span>
       </header>
 
-      <div className="stack">
-        <nav className="phases" aria-label="Part of the day">
-          {phases.map((p) => (
-            <button key={p.id} aria-pressed={phase === p.id} onClick={() => setPicked(p.id === nowPhase ? null : p.id)}>
-              <span aria-hidden>{p.emoji}</span> {p.label}
-              {p.id === nowPhase && <i className="now-dot" aria-label="now" />}
-            </button>
-          ))}
-        </nav>
+      <Clock now={now} settings={settings} eventsMap={access.events ? eventsMap : undefined} />
 
-        <Glance go={go} forecast={forecast} units={units} />
+      <section className="cover" aria-label="Today">
+        <div className="eyebrow">
+          {weekday} {PHASE_WORD[phase]}
+          {scheduleOn && !evening && !schoolToday && <span className="tag">No school</span>}
+          {scheduleOn && evening && <span className="tag">{schoolTomorrow ? 'School tomorrow' : 'No school tomorrow'}</span>}
+        </div>
+        <h1>
+          {lead}
+          {lead && mark ? ' ' : ''}
+          {mark && <span className="mk">{mark}</span>}
+        </h1>
+        {dek && <p className="dek">{dek}</p>}
+      </section>
+
+      <Strip
+        go={go}
+        evening={evening}
+        forecast={forecast}
+        units={units}
+        todos={todos}
+        tomorrowTodos={tomorrowTodos}
+        dinner={access.meals ? (dinner?.name ?? 'Not planned') : undefined}
+      />
+      <LiveLine />
+
+      <div className="stack today-stack">
         <ChangesCard />
 
         {phase === 'morning' && (
           <>
-            {weather}
-            {dress('m', false)}
-            {todoCard()}
-            {comingUp()}
-            {dinner('today')}
-            {grocery}
-            {notesCard}
+            <DayWeather forecast={forecast} settings={settings} units={units} day="today" now={now} go={go} />
+            {access.outfits && <DressCard kids={kids} forecast={forecast} day="today" />}
+            {access.todos && <TodoCard todos={todos} go={go} title="To-dos" />}
+            {access.events && <ComingUpCard limit={3} />}
           </>
         )}
 
-        {phase === 'midday' && (
+        {(phase === 'midday' || phase === 'pickup') && (
           <>
-            {todoCard('Still to do today')}
-            {comingUp()}
-            {dinner('today')}
-            <CaptureCard />
-            {grocery}
-            {weather}
-            {notesCard}
+            <DayWeather forecast={forecast} settings={settings} units={units} day="today" now={now} go={go} />
+            {access.todos && <TodoCard todos={todos} go={go} title={phase === 'pickup' ? 'Left for today' : 'Still to do today'} />}
+            {access.meals && !dinner && <DinnerCard date={today} when="today" go={go} />}
+            {access.events && <ComingUpCard limit={3} />}
           </>
         )}
 
-        {phase === 'pickup' && (
+        {evening && (
           <>
-            {access.outfits && <PickupCard forecast={forecast} settings={settings} units={units} />}
-            {dinner('today')}
-            {todoCard('Left for today')}
-            {comingUp()}
-            {grocery}
-            {notesCard}
-          </>
-        )}
-
-        {phase === 'evening' && (
-          <>
-            {access.todos && (
-              <EveningReset todos={todos} tomorrowTodos={tomorrowTodos} schoolTomorrow={schoolTomorrow} scheduleOn={scheduleOf(settings.schedule).enabled} />
-            )}
-            {comingUp(true)}
-            {dinner('tomorrow')}
-            {dress('e', true)}
-            <TomorrowWeather forecast={forecast} units={units} />
-            {grocery}
-            {notesCard}
+            {access.todos && <EveningReset todos={todos} tomorrowTodos={tomorrowTodos} schoolTomorrow={schoolTomorrow} scheduleOn={scheduleOn} />}
+            <DayWeather forecast={forecast} settings={settings} units={units} day="tomorrow" now={now} go={go} />
+            {access.outfits && <DressCard kids={kids} forecast={forecast} day="tomorrow" />}
+            {access.meals && !dinner && <DinnerCard date={tomorrow} when="tomorrow" go={go} />}
+            {access.events && <ComingUpCard emptyPrompt limit={3} />}
           </>
         )}
 
@@ -190,6 +173,238 @@ export function Today({ go }: { go: Go }) {
         {access.manage && <SchoolToggle settings={settings} />}
       </div>
     </>
+  )
+}
+
+/** The big clock, with a countdown to whatever's next. */
+function Clock({ now, settings, eventsMap }: { now: Date; settings: Settings; eventsMap?: Record<string, HomeEvent> }) {
+  const parts = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).formatToParts(now)
+  const main = parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim()
+  const period = parts.find((p) => p.type === 'dayPeriod')?.value
+  const next = nextUp(now, settings, eventsMap)
+  return (
+    <div className="clock">
+      <time dateTime={now.toISOString()} aria-label={now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}>
+        {main}
+        {period && <small>{period}</small>}
+      </time>
+      {next && (
+        <span className="until">
+          <b>{next.big}</b>
+          {next.small}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function inWords(mins: number) {
+  if (mins < 60) return `${mins} min`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return m ? `${h} hr ${m} min` : `${h} hr`
+}
+
+/** What the clock counts down to: drop-off, pickup, today's next timed event, or tomorrow's drop-off. */
+function nextUp(now: Date, settings: Settings, eventsMap?: Record<string, HomeEvent>): { big: string; small: string } | null {
+  const s = scheduleOf(settings.schedule)
+  const t = now.getHours() * 60 + now.getMinutes()
+  const cands: { at: number; label: string }[] = []
+  if (isSchoolDay(settings.schedule, now)) {
+    cands.push({ at: minutes(s.dropoff), label: 'to drop-off' }, { at: minutes(s.pickup), label: 'to pickup' })
+  }
+  if (eventsMap) {
+    const today = ymd(now)
+    for (const e of Object.values(eventsMap)) {
+      if (!e.deleted && e.date === today && e.time) cands.push({ at: minutes(e.time), label: `to ${e.title}` })
+    }
+  }
+  const soon = cands.filter((c) => c.at > t && c.at - t <= 4 * 60).sort((a, b) => a.at - b.at)[0]
+  if (soon) return { big: inWords(soon.at - t), small: soon.label }
+  if (phaseAt(now, settings.schedule) === 'evening' && isSchoolDay(settings.schedule, new Date(now.getTime() + (t < 180 ? 0 : 864e5))))
+    return { big: `Drop-off ${formatTime(s.dropoff)}`, small: t < 180 ? 'this morning' : 'tomorrow' }
+  return null
+}
+
+function weatherDek(forecast: Forecast | null, units: 'F' | 'C', tomorrow: boolean, error: string | null, hasPlace: boolean) {
+  if (!hasPlace) return 'Set your town in Household to get the forecast and what to wear.'
+  if (!forecast) return error ?? 'Checking the sky…'
+  if (tomorrow) {
+    const d = forecast.tomorrow
+    if (!d) return null
+    const p = d.precipProb >= 20 ? ` ${d.precipProb}% chance of ${isSnowCode(d.code) ? 'snow' : 'rain'}.` : ' Dry.'
+    return `Tomorrow: ${describe(d.code).toLowerCase()}, high of ${toUnit(d.hi, units)}°, low ${toUnit(d.lo, units)}°.${p}`
+  }
+  const c = forecast.current
+  const feels = Math.abs(c.feels - c.temp) >= 4 ? `, feels like ${toUnit(c.feels, units)}°` : ''
+  return `${describe(c.code)} and ${toUnit(c.temp, units)}°${feels}. High of ${toUnit(forecast.today.hi, units)}°, low ${toUnit(forecast.today.lo, units)}°.`
+}
+
+/** Three big numbers in place of the old tiles. Each one opens its list. */
+function Strip({
+  go,
+  evening,
+  forecast,
+  units,
+  todos,
+  tomorrowTodos,
+  dinner,
+}: {
+  go: Go
+  evening: boolean
+  forecast: Forecast | null
+  units: 'F' | 'C'
+  todos: Todo[]
+  tomorrowTodos: Todo[]
+  dinner?: string
+}) {
+  const access = useAccess()
+  const groceries = useStore((s) => live(s.groceries).filter((g) => !g.checked && !g.stocked).length)
+  const items: { key: string; big: string; small: string; onClick?: () => void }[] = []
+  if (evening) {
+    if (access.todos) {
+      const left = todos.filter((t) => !t.repeat).length
+      items.push({ key: 'left', big: String(left), small: 'left today', onClick: () => go('lists', 'todos') })
+      items.push({ key: 'tmrw', big: String(tomorrowTodos.length), small: 'due tomorrow', onClick: () => go('lists', 'todos') })
+    }
+    if (dinner) items.push({ key: 'dinner', big: dinner, small: 'tomorrow night', onClick: () => go('lists', 'dinners') })
+    if (forecast?.tomorrow && items.length < 3) items.push({ key: 'wx', big: `${toUnit(forecast.tomorrow.hi, units)}°`, small: 'high tomorrow' })
+  } else {
+    if (forecast) items.push({ key: 'wx', big: `${toUnit(forecast.current.temp, units)}°`, small: 'now' })
+    if (access.todos) items.push({ key: 'todos', big: String(todos.length), small: todos.length === 1 ? 'to-do' : 'to-dos', onClick: () => go('lists', 'todos') })
+    if (dinner) items.push({ key: 'dinner', big: dinner, small: 'tonight', onClick: () => go('lists', 'dinners') })
+    if (access.groceries && items.length < 3) items.push({ key: 'groc', big: String(groceries), small: 'groceries', onClick: () => go('lists', 'groceries') })
+  }
+  const shown = items.slice(0, 3)
+  const flash = useFlash(shown.map((i) => i.big).join('|'))
+  if (!shown.length) return null
+  return (
+    <div className={`strip${flash ? ' flash' : ''}`} style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}>
+      {shown.map((i) =>
+        i.onClick ? (
+          <button key={i.key} onClick={i.onClick}>
+            <b className={i.big.length > 6 ? 'long' : undefined}>{i.big}</b>
+            <i>{i.small}</i>
+          </button>
+        ) : (
+          <div key={i.key}>
+            <b className={i.big.length > 6 ? 'long' : undefined}>{i.big}</b>
+            <i>{i.small}</i>
+          </div>
+        ),
+      )}
+    </div>
+  )
+}
+
+/** "Kelli added milk to groceries · 5 min ago", for households of more than one. */
+function LiveLine() {
+  const family = useStore((s) => s.family)
+  const sync = useSyncStatus()
+  const latest = useLatestFromOthers()
+  const now = useNow(30_000).getTime()
+  if ((family?.members.length ?? 0) < 2) return null
+  return (
+    <div className="liveline" aria-live="polite">
+      <i className={sync === 'offline' || sync === 'error' ? 'off' : ''} aria-hidden />
+      {sync === 'offline' ? (
+        <span>Offline. Changes will sync when you’re back.</span>
+      ) : latest ? (
+        <span>
+          <b>{latest.who}</b> {latest.what} <span className="muted">· {ago(latest.at, now)}</span>
+        </span>
+      ) : (
+        <span>Live with your household</span>
+      )}
+    </div>
+  )
+}
+
+/** The day's weather at the moments that matter: drop-off, midday, pickup, evening. */
+function DayWeather({ forecast, settings, units, day, now, go }: { forecast: Forecast | null; settings: Settings; units: 'F' | 'C'; day: 'today' | 'tomorrow'; now: Date; go: Go }) {
+  const [hourly, setHourly] = useState(false)
+  if (!settings.place)
+    return (
+      <section className="card" aria-label="Weather">
+        <div className="card-head">
+          <h2>Weather</h2>
+        </div>
+        <p className="empty">Set your town to get the forecast and what to wear.</p>
+        <button className="btn" onClick={() => go('home', 'place')}>
+          Set location
+        </button>
+      </section>
+    )
+  if (!forecast) return null
+  const hours = day === 'today' ? forecast.hours : forecast.tomorrowHours
+  if (!hours.length) return null
+  const date = day === 'today' ? now : new Date(now.getTime() + 864e5)
+  const s = scheduleOf(settings.schedule)
+  const school = isSchoolDay(settings.schedule, date)
+  const slots: { label: string; hour: number }[] = school
+    ? [
+        { label: `Drop-off`, hour: Math.floor(minutes(s.dropoff) / 60) },
+        { label: 'Noon', hour: 12 },
+        { label: 'Pickup', hour: Math.floor(minutes(s.pickup) / 60) },
+        { label: 'Evening', hour: 18 },
+      ]
+    : [
+        { label: 'Morning', hour: 9 },
+        { label: 'Noon', hour: 12 },
+        { label: 'Afternoon', hour: 15 },
+        { label: 'Evening', hour: 18 },
+      ]
+  const nowHour = now.getHours()
+  const summary = day === 'today' ? forecast.today : forecast.tomorrow
+  const strip = day === 'today' ? [...forecast.hours.filter((h) => h.hour >= nowHour), ...forecast.tomorrowHours].slice(0, 14) : forecast.tomorrowHours.filter((h) => h.hour >= 6).slice(0, 16)
+  const c = summarize(hours)
+  const outfitNote = c && c.afternoonFeels - c.morningFeels >= 15 ? `Warms up ${Math.round(c.afternoonFeels - c.morningFeels)}° by afternoon.` : null
+  return (
+    <section className="card" aria-label={day === 'today' ? "Today's weather" : "Tomorrow's weather"}>
+      <div className="card-head">
+        <h2>{day === 'today' ? 'Weather today' : 'Weather tomorrow'}</h2>
+        <button className="link" onClick={() => setHourly(!hourly)}>
+          {hourly ? 'Less' : 'Hourly'}
+        </button>
+      </div>
+      <div className="moments">
+        {slots.map((slot) => {
+          const h = hours.find((x) => x.hour === slot.hour)
+          if (!h) return <div key={slot.label} />
+          const past = day === 'today' && slot.hour < nowHour
+          const word = isSnowCode(h.code) ? 'snow' : 'rain'
+          return (
+            <div key={slot.label} className={past ? 'past' : undefined}>
+              <span className="when">{slot.label}</span>
+              <span className="e" aria-hidden>
+                {weatherEmoji(h.code, h.hour >= 7 && h.hour < 18)}
+              </span>
+              <b>{toUnit(h.temp, units)}°</b>
+              <span className="p">{h.precipProb >= 20 ? `${h.precipProb}% ${word}` : ''}</span>
+            </div>
+          )
+        })}
+      </div>
+      {summary && (
+        <p className="wx-line">
+          {day === 'today' && (summary.precipProb >= 20 ? `${summary.precipProb}% chance of ${isSnowCode(summary.code) ? 'snow' : 'rain'}. ` : 'Dry all day. ')}
+          {outfitNote ? `${outfitNote} ` : ''}
+          <span className="muted">{forecast.place.name}</span>
+        </p>
+      )}
+      {hourly && (
+        <div className="hours flat" aria-label="Hourly forecast">
+          {strip.map((h, i) => (
+            <div key={h.time} className={`hour${i === 0 && day === 'today' ? ' now' : ''}`}>
+              <div>{i === 0 && day === 'today' ? 'Now' : hourLabel(h.hour).replace(' ', '')}</div>
+              <div aria-hidden>{weatherEmoji(h.code, h.hour >= 7 && h.hour < 18)}</div>
+              <div className="t">{toUnit(h.temp, units)}°</div>
+              <div className="p">{h.precipProb >= 20 ? `${h.precipProb}%` : ''}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -214,8 +429,8 @@ function pickAlert(phase: Phase, forecast: Forecast | null, settings: Settings, 
   if (phase === 'evening') {
     const scheduleOn = scheduleOf(settings.schedule).enabled
     const c = forecast ? summarize(forecast.tomorrowHours) : null
-    const h = c && headsUp(c, forecast!.tomorrowHours)
-    if (h) return { ...h, text: `Tomorrow: ${h.text}` }
+    const h = c && headsUp(c, forecast!.tomorrowHours, 'tomorrow')
+    if (h) return h
     if (scheduleOn && !schoolTomorrow) return { emoji: '🛋️', text: 'No school tomorrow. Enjoy the slower morning.' }
     return null
   }
@@ -245,94 +460,6 @@ function pickupWeather(forecast: Forecast, settings: Settings) {
     feels: at.feels,
     coldDrop: morning.length > 0 && at.feels < Math.min(...morning.map((h) => h.feels)) - 5,
   }
-}
-
-function PickupCard({ forecast, settings, units }: { forecast: Forecast | null; settings: Settings; units: 'F' | 'C' }) {
-  const p = forecast ? pickupWeather(forecast, settings) : null
-  return (
-    <section className="card pickup" aria-label="Pickup">
-      <div className="card-head">
-        <h2>At pickup</h2>
-        <span className="muted">{formatTime(scheduleOf(settings.schedule).pickup)}</span>
-      </div>
-      {!p ? (
-        <p className="empty">{forecast ? 'No forecast for pickup time.' : 'Waiting on the forecast…'}</p>
-      ) : (
-        <>
-          <div className="wx-now">
-            <span className="icon" aria-hidden>
-              {weatherEmoji(p.hour.code)}
-            </span>
-            <span className="big">{toUnit(p.hour.temp, units)}°</span>
-            <div className="meta">
-              <b>{describe(p.hour.code)}</b>
-              Feels {toUnit(p.feels, units)}°{p.precip >= 20 ? ` · ${p.precip}% rain` : ''}
-            </div>
-          </div>
-          <ul className="tips" style={{ marginTop: 12 }}>
-            {p.rain && <li>Umbrellas or rain jackets for the walk out.</li>}
-            {p.coldDrop && <li>Colder than this morning. Bring a layer for the ride home.</li>}
-            {p.feels >= 85 && <li>Hot in the car line. Water for the kids.</li>}
-            {!p.rain && !p.coldDrop && p.feels < 85 && <li>Nothing special needed. Easy pickup.</li>}
-          </ul>
-        </>
-      )}
-    </section>
-  )
-}
-
-function CaptureCard() {
-  const access = useAccess()
-  const kinds = (['grocery', 'todo', 'note'] as const).filter((k) => (k === 'grocery' ? access.groceries : k === 'todo' ? access.todos : access.notes))
-  const [picked, setKind] = useState<'todo' | 'grocery' | 'note'>('grocery')
-  const kind = kinds.includes(picked) ? picked : kinds[0]
-  const [text, setText] = useState('')
-  const [saved, setSaved] = useState<string | null>(null)
-  const save = () => {
-    const t = text.trim()
-    if (!t) return
-    if (kind === 'todo') store.upsert('todos', { id: uid(), updatedAt: 0, title: t, done: false, due: todayStr() })
-    if (kind === 'grocery') for (const name of t.split(',').map((x) => x.trim()).filter(Boolean)) addGrocery(name)
-    if (kind === 'note') store.upsert('notes', { id: uid(), updatedAt: 0, text: t, createdAt: Date.now(), forHelpers: access.helper || undefined })
-    setText('')
-    setSaved(kind === 'todo' ? 'Added to today' : kind === 'grocery' ? 'On the list' : 'Saved')
-  }
-  if (!kind) return null
-  return (
-    <section className="card" aria-label="Quick capture">
-      <div className="card-head">
-        <h2>Jot it down</h2>
-        {saved && <span className="ok">✓ {saved}</span>}
-      </div>
-      <div className="pills" role="group" aria-label="Type" style={{ marginBottom: 10 }}>
-        {kinds.map((k) => (
-          <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>
-            {k === 'grocery' ? '🛒 Grocery' : k === 'todo' ? '✅ To-do' : '📝 Note'}
-          </button>
-        ))}
-      </div>
-      <form
-        className="add"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save()
-        }}
-      >
-        <input
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-            setSaved(null)
-          }}
-          placeholder={kind === 'grocery' ? 'Out of cereal…' : kind === 'todo' ? 'Email the coach…' : 'Teacher said…'}
-          aria-label="Quick capture"
-        />
-        <button className="btn" disabled={!text.trim()}>
-          Add
-        </button>
-      </form>
-    </section>
-  )
 }
 
 function EveningReset({ todos, tomorrowTodos, schoolTomorrow, scheduleOn }: { todos: Todo[]; tomorrowTodos: Todo[]; schoolTomorrow: boolean; scheduleOn: boolean }) {
@@ -408,77 +535,6 @@ function EveningReset({ todos, tomorrowTodos, schoolTomorrow, scheduleOn }: { to
   )
 }
 
-function TomorrowWeather({ forecast, units }: { forecast: Forecast | null; units: 'F' | 'C' }) {
-  if (!forecast?.tomorrow) return null
-  const t = forecast.tomorrow
-  return (
-    <section className="card" aria-label="Tomorrow's weather">
-      <div className="wx-now">
-        <span className="icon" aria-hidden>
-          {weatherEmoji(t.code)}
-        </span>
-        <div>
-          <div className="eyebrow">Tomorrow</div>
-          <div style={{ fontFamily: 'var(--display)', fontSize: 26, fontWeight: 600 }}>{describe(t.code)}</div>
-        </div>
-        <div className="meta">
-          <b>
-            {toUnit(t.hi, units)}° / {toUnit(t.lo, units)}°
-          </b>
-          {t.precipProb >= 20 ? `${t.precipProb}% chance of rain` : 'Dry'}
-        </div>
-      </div>
-    </section>
-  )
-}
-
-function GroceryPeek({ groceries, go, title }: { groceries: Grocery[]; go: Go; title: string }) {
-  return (
-    <section className="card" onClick={() => go('lists', 'groceries')} style={{ cursor: 'pointer' }}>
-      <div className="card-head">
-        <h2>
-          {title}
-          {groceries.length > 0 && <span className="count">{groceries.length}</span>}
-        </h2>
-        <button className="link">Open list</button>
-      </div>
-      {groceries.length ? (
-        <div className="chips" style={{ marginTop: 0 }}>
-          {groceries.slice(0, 8).map((g) => (
-            <span key={g.id} className="chip">
-              {g.name}
-            </span>
-          ))}
-          {groceries.length > 8 && <span className="chip muted">+{groceries.length - 8} more</span>}
-        </div>
-      ) : (
-        <div className="empty">Nothing on the list. Tap + to add.</div>
-      )}
-    </section>
-  )
-}
-
-function NotesPeek({ notes, go }: { notes: { id: string; text: string; pinned?: boolean }[]; go: Go }) {
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Notes</h2>
-        <button className="link" onClick={() => go('notes')}>
-          All notes
-        </button>
-      </div>
-      <div className="notes" style={{ columns: 1 }}>
-        {notes.slice(0, 2).map((n) => (
-          <div key={n.id} className="note" style={{ marginBottom: 8 }}>
-            {n.pinned ? '📌 ' : ''}
-            {n.text}
-          </div>
-        ))}
-      </div>
-    </section>
-  )
-}
-
 /** "No school today?" for snow days, sick days and holidays. */
 function SchoolToggle({ settings }: { settings: Settings }) {
   const s = scheduleOf(settings.schedule)
@@ -500,65 +556,12 @@ function SchoolToggle({ settings }: { settings: Settings }) {
   )
 }
 
-function WeatherCard({ forecast, error, units, hasPlace, go }: { forecast: Forecast | null; error: string | null; units: 'F' | 'C'; hasPlace: boolean; go: Go }) {
-  if (!hasPlace)
-    return (
-      <section className="card">
-        <div className="card-head">
-          <h2>Weather</h2>
-        </div>
-        <p className="empty">Set your town to get the forecast and outfit picks.</p>
-        <button className="btn" onClick={() => go('home', 'place')}>
-          Set location
-        </button>
-      </section>
-    )
-  if (!forecast)
-    return (
-      <section className="card">
-        <p className="empty">{error ?? 'Checking the sky…'}</p>
-      </section>
-    )
-  const nowHour = new Date().getHours()
-  const strip = [...forecast.hours.filter((h) => h.hour >= nowHour), ...forecast.tomorrowHours].slice(0, 14)
-  const c = forecast.current
-  return (
-    <section className="card" aria-label="Weather">
-      <div className="wx-now">
-        <span className="icon" aria-hidden>
-          {weatherEmoji(c.code, c.isDay)}
-        </span>
-        <span className="big">{toUnit(c.temp, units)}°</span>
-        <div className="meta">
-          <b>{describe(c.code)}</b>
-          H {toUnit(forecast.today.hi, units)}° · L {toUnit(forecast.today.lo, units)}°
-          <br />
-          Feels {toUnit(c.feels, units)}°
-        </div>
-      </div>
-      <div className="hours" aria-label="Hourly forecast">
-        {strip.map((h, i) => (
-          <div key={h.time} className={`hour${i === 0 ? ' now' : ''}`}>
-            <div>{i === 0 ? 'Now' : hourLabel(h.hour).replace(' ', '')}</div>
-            <div aria-hidden>{weatherEmoji(h.code, h.hour >= 7 && h.hour < 18)}</div>
-            <div className="t">{toUnit(h.temp, units)}°</div>
-            <div className="p">{h.precipProb >= 20 ? `${h.precipProb}%` : ''}</div>
-          </div>
-        ))}
-      </div>
-      <div className="muted" style={{ fontSize: 12, marginTop: 10 }}>
-        {forecast.place.name}
-      </div>
-    </section>
-  )
-}
-
 const HIDE_KID_PROMPT = 'homestead:hideKidPrompt'
 const EVERYONE: Kid = { id: 'everyone', updatedAt: 0, name: 'Everyone', ageGroup: 'kid', runsCold: false, color: '#8a7a68' }
 
-function DressCard({ kids, forecast, defaultTomorrow }: { kids: Kid[]; forecast: Forecast | null; defaultTomorrow: boolean }) {
-  const [tomorrow, setTomorrow] = useState(defaultTomorrow)
+function DressCard({ kids, forecast, day }: { kids: Kid[]; forecast: Forecast | null; day: 'today' | 'tomorrow' }) {
   const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
   const [hidePrompt, setHidePrompt] = useState(() => {
     try {
       return localStorage.getItem(HIDE_KID_PROMPT) === '1'
@@ -576,64 +579,42 @@ function DressCard({ kids, forecast, defaultTomorrow }: { kids: Kid[]; forecast:
   }
   // With no kids added, give one general pick so the card is useful right away.
   const people = kids.length ? kids : [EVERYONE]
-  const cond = forecast ? summarize(tomorrow ? forecast.tomorrowHours : forecast.hours) : null
-  // After the school-day window the "today" summary can be partial; fall back to tomorrow.
-  const showToggle = !!forecast?.tomorrowHours.length
+  const cond = forecast ? summarize(day === 'tomorrow' ? forecast.tomorrowHours : forecast.hours) : null
+  if (!forecast) return null
+  const title = day === 'tomorrow' ? (kids.length ? 'Lay out clothes' : 'What to wear tomorrow') : kids.length ? 'Dress the kids' : 'What to wear'
 
   return (
-    <section className="card" aria-label="What to wear">
+    <section className="card" aria-label={title}>
       <div className="card-head">
-        <h2>{kids.length ? 'Dress the kids' : 'What to wear'}</h2>
-        {showToggle && (
-          <div className="seg" role="group" aria-label="Day">
-            <button aria-pressed={!tomorrow} onClick={() => setTomorrow(false)}>
-              Today
-            </button>
-            <button aria-pressed={tomorrow} onClick={() => setTomorrow(true)}>
-              Tomorrow
-            </button>
-          </div>
-        )}
+        <h2>{title}</h2>
+        {day === 'tomorrow' && <span className="muted">For tomorrow</span>}
       </div>
       {!cond ? (
-        <p className="empty">{forecast ? 'Forecast for that day isn’t ready yet.' : 'Waiting on the forecast…'}</p>
+        <p className="empty">The forecast for {day} isn’t ready yet.</p>
       ) : (
-        <div className="kids">
-          {tomorrow && <div className="muted" style={{ fontSize: 14 }}>Lay these out tonight.</div>}
+        <ul className="wear">
           {people.map((k) => {
             const o = outfitFor(k, cond)
+            const items = o.items.map((it) => it.label)
+            const isOpen = open === k.id
             return (
-              <article key={k.id} className="kid" style={{ ['--kid' as string]: k.color }}>
-                <div className="kid-top">
-                  {kids.length > 0 && (
-                    <>
-                      <span className="avatar" aria-hidden>
-                        {k.name.slice(0, 1).toUpperCase()}
-                      </span>
-                      <span className="kid-name">{k.name}</span>
-                    </>
-                  )}
-                  <span className="kid-head">{o.headline}</span>
-                </div>
-                <div className="chips">
-                  {o.items.map((it) => (
-                    <span key={it.label} className="chip">
-                      <span aria-hidden>{it.emoji}</span>
-                      {it.label}
-                    </span>
-                  ))}
-                </div>
-                {o.tips.length > 0 && (
-                  <ul className="tips">
-                    {o.tips.map((t) => (
-                      <li key={t}>{t}</li>
-                    ))}
-                  </ul>
-                )}
-              </article>
+              <li key={k.id} onClick={() => setOpen(isOpen ? null : k.id)} style={{ cursor: o.tips.length ? 'pointer' : undefined }}>
+                <span className="avatar" style={{ ['--kid' as string]: k.color }} aria-hidden>
+                  {k.name.slice(0, 1).toUpperCase()}
+                </span>
+                <p>
+                  <b>
+                    {kids.length ? `${k.name}: ` : ''}
+                    {o.headline.toLowerCase().replace(/^./, (c) => (kids.length ? c : c.toUpperCase()))}
+                  </b>
+                  <br />
+                  {items.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(', ')}
+                  {o.tips.length > 0 && (isOpen ? o.tips.map((t) => <span key={t} className="tip">{t}</span>) : <span className="tip">{o.tips[0]}</span>)}
+                </p>
+              </li>
             )
           })}
-        </div>
+        </ul>
       )}
       {!kids.length && !hidePrompt && (
         <div className="soft-prompt">
@@ -666,6 +647,8 @@ function DressCard({ kids, forecast, defaultTomorrow }: { kids: Kid[]; forecast:
   )
 }
 
+const SHOW = 3
+
 function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title?: string }) {
   const [text, setText] = useState('')
   const add = () => {
@@ -679,7 +662,7 @@ function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title
       <div className="card-head">
         <h2>{title}</h2>
         <button className="link" onClick={() => go('lists', 'todos')}>
-          All to-dos
+          See all
         </button>
       </div>
       <form
@@ -693,7 +676,7 @@ function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title
       </form>
       {todos.length ? (
         <ul className="rows">
-          {todos.slice(0, 7).map((t) => {
+          {todos.slice(0, SHOW).map((t) => {
             const due = dueLabel(t.due)
             return (
               <li key={t.id} className="row">
@@ -710,11 +693,11 @@ function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title
           })}
         </ul>
       ) : (
-        <div className="empty">All clear for today. 🎉</div>
+        <div className="empty">All clear for today.</div>
       )}
-      {todos.length > 7 && (
-        <button className="textlink" onClick={() => go('lists', 'todos')}>
-          +{todos.length - 7} more
+      {todos.length > SHOW && (
+        <button className="more" onClick={() => go('lists', 'todos')}>
+          {todos.length - SHOW} more today
         </button>
       )}
     </section>
@@ -743,7 +726,7 @@ function DinnerCard({ date, when, go }: { date: string; when: 'today' | 'tomorro
       <div className="card-head">
         <span className="eyebrow">{title}</span>
         <button className="link" onClick={() => go('lists', 'dinners')}>
-          Week
+          See all
         </button>
       </div>
       {label ? (
