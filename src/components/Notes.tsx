@@ -1,3 +1,5 @@
+import { PageHead } from './PageHead'
+import type { Go } from './Today'
 import { useMemo, useState } from 'react'
 import { live, store, uid, useStore } from '../lib/store'
 import type { Note } from '../shared/model'
@@ -5,7 +7,7 @@ import { useAccess } from '../lib/access'
 import { PrivateSwitch } from './Lists'
 import { Icon, Lock, Sheet, Switch, timeAgo } from './ui'
 
-export function Notes() {
+export function Notes({ go }: { go: Go }) {
   const map = useStore((s) => s.notes)
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
@@ -28,7 +30,7 @@ export function Notes() {
 
   return (
     <div className="page">
-      <h1 className="page-title">Notes</h1>
+      <PageHead title="Notes" go={go} />
       <section className="card">
         <textarea
           className="input"

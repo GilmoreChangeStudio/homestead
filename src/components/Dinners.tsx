@@ -8,6 +8,8 @@ import { live, store, uid, useStore } from '../lib/store'
 import type { Meal } from '../shared/model'
 import { IDEA_TAGS, moodFor, notLately, suggestIdeas, type Idea, type IdeaTag } from '../lib/ideas'
 import { useForecast } from '../lib/useForecast'
+import { allAhead, kindEmoji, onDay } from '../lib/events'
+import { formatTime } from '../lib/day'
 import { Check, Sheet, Switch, todayStr } from './ui'
 
 const EMOJIS = ['🍽️', '🌮', '🍝', '🍗', '🍕', '🥢', '🌶️', '🥪', '🥞', '🍔', '🐟', '🥗', '🍲', '🌯', '🍛', '🥩']
@@ -17,8 +19,13 @@ const whenPhrase = (label: string) => (label === 'Tonight' || label === 'Tomorro
 const dayName = (d: string, i: number) =>
   i === 0 ? 'Tonight' : i === 1 ? 'Tomorrow' : new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long' })
 
-export function Dinners() {
+/**
+ * The week's dinners (with what's on each day, on Plan), then dinner ideas and saved dinners.
+ * `between` goes after the week, before ideas.
+ */
+export function Dinners({ withEvents = false, between }: { withEvents?: boolean; between?: ReactNode }) {
   const plan = useStore((s) => s.plan)
+  const eventsMap = useStore((s) => s.events)
   const mealsMap = useStore((s) => s.meals)
   const groceries = useStore((s) => s.groceries)
   const access = useAccess()
@@ -34,6 +41,7 @@ export function Dinners() {
   )
   const toBuy = useMemo(() => shoppingFor(week, plan, mealsMap, groceries).filter((l) => !l.onList), [week, plan, mealsMap, groceries])
   const planned = week.filter((d) => dinnerLabel(d, plan, mealsMap)).length
+  const ahead = useMemo(() => (withEvents ? allAhead(eventsMap, today) : []), [withEvents, eventsMap, today])
 
   const addStarters = () => {
     for (const m of STARTER_MEALS) store.upsert('meals', { ...m, id: uid(), updatedAt: 0 })
@@ -62,6 +70,16 @@ export function Dinners() {
                   )}
                   {plan[d]?.cook && !plan[d].deleted && <CookTag userId={plan[d].cook!} />}
                 </button>
+                {withEvents && onDay(ahead, d).length > 0 && (
+                  <ul className="day-events">
+                    {onDay(ahead, d).map((e) => (
+                      <li key={e.id}>
+                        <span aria-hidden>{kindEmoji(e.kind)}</span> {e.title}
+                        {e.time && e.date === d && <span className="muted"> · {formatTime(e.time)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             )
           })}
@@ -72,6 +90,8 @@ export function Dinners() {
           </button>
         )}
       </section>
+
+      {between}
 
       {access.manage && <IdeasCard week={week} />}
 
