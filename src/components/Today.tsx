@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { completion, formatTime, ymd, isSchoolDay, minutes, phaseAt, scheduleOf, type Phase } from '../lib/day'
+import { completion, formatTime, ymd, isSchoolDay, minutes, partOfDay, phaseAt, scheduleOf, type Phase } from '../lib/day'
 import { headsUp, outfitFor, summarize, type HeadsUp } from '../lib/outfit'
 import { live, store, uid, useStore } from '../lib/store'
 import { useAuth, useMyName, useSyncStatus } from '../lib/sync'
@@ -23,9 +23,6 @@ import type { HomeEvent } from '../shared/model'
 import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
 
 export type Go = (tab: 'today' | 'lists' | 'plan' | 'notes' | 'home', sub?: string) => void
-
-const PHASE_WORD: Record<Phase, string> = { morning: 'morning', midday: 'afternoon', pickup: 'afternoon', evening: 'evening' }
-const GREETING: Record<Phase, string> = { morning: 'Good morning', midday: 'Good afternoon', pickup: 'Good afternoon', evening: 'Good evening' }
 
 /** The current time, ticking. */
 function useNow(stepMs = 15_000) {
@@ -60,6 +57,7 @@ export function Today({ go }: { go: Go }) {
 
   const now = useNow()
   const phase = phaseAt(now, settings.schedule)
+  const dayWord = partOfDay(now, settings.schedule)
   const units = settings.units
   const today = todayStr()
   const tomorrow = tomorrowStr()
@@ -82,7 +80,7 @@ export function Today({ go }: { go: Go }) {
     pickAlert(phase, forecast, settings, schoolToday, schoolTomorrow) ?? (access.events ? eventAlert(phase, eventsMap, now) : null)
   const firstName = myNameNow?.split(' ')[0]
   const weekday = now.toLocaleDateString(undefined, { weekday: 'long' })
-  const [lead, mark] = alert ? splitHeadline(alert.text) : [`${GREETING[phase]}${firstName ? ',' : '.'}`, firstName ? `${firstName}.` : '']
+  const [lead, mark] = alert ? splitHeadline(alert.text) : [`Good ${dayWord}${firstName ? ',' : '.'}`, firstName ? `${firstName}.` : '']
   const dek = weatherDek(forecast, units, evening, error, !!settings.place)
 
   const dinner = dinnerLabel(evening ? tomorrow : today, plan, meals)
@@ -117,7 +115,7 @@ export function Today({ go }: { go: Go }) {
 
       <section className="cover" aria-label="Today">
         <div className="eyebrow">
-          {weekday} {PHASE_WORD[phase]}
+          {weekday} {dayWord}
           {scheduleOn && !evening && !schoolToday && <span className="tag">No school</span>}
           {scheduleOn && evening && <span className="tag">{schoolTomorrow ? 'School tomorrow' : 'No school tomorrow'}</span>}
         </div>
