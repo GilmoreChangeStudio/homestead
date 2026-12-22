@@ -76,7 +76,7 @@ describe('merge', () => {
   })
 })
 
-import { completion, nextDue, phaseAt } from '../src/lib/day'
+import { completion, nextDue, partOfDay, phaseAt } from '../src/lib/day'
 describe('day rhythm', () => {
   const sched = { enabled: true, days: [1, 2, 3, 4, 5], dropoff: '08:00', pickup: '15:00' }
   const at = (d: string, hm: string) => new Date(`${d}T${hm}:00`)
@@ -89,6 +89,15 @@ describe('day rhythm', () => {
   it('has no pickup on weekends or days off', () => {
     expect(phaseAt(at('2026-12-05', '14:30'), sched)).toBe('midday')
     expect(phaseAt(at('2026-12-03', '14:30'), { ...sched, offDates: ['2026-12-03'] })).toBe('midday')
+  })
+  it('never says afternoon before noon, or morning after it', () => {
+    for (const day of ['2026-12-03', '2026-12-05'])
+      for (const s of [sched, { ...sched, pickup: '11:30' }, { ...sched, dropoff: '12:30' }])
+        for (let m = 180; m < 17 * 60; m += 15) {
+          const hm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+          expect(partOfDay(at(day, hm), s), `${day} ${hm}`).toBe(m < 720 ? 'morning' : 'afternoon')
+        }
+    expect(partOfDay(at('2026-12-03', '19:00'), sched)).toBe('evening')
   })
 })
 describe('recurring', () => {

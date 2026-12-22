@@ -50,6 +50,15 @@ export function phaseAt(date: Date, schedule?: Schedule): Phase {
   return 'evening'
 }
 
+/**
+ * The word for the time of day, as in "Good morning". Phases follow the school
+ * day, so midday can start at 9 AM; the words shown must follow the clock.
+ */
+export function partOfDay(date: Date, schedule?: Schedule): 'morning' | 'afternoon' | 'evening' {
+  if (phaseAt(date, schedule) === 'evening') return 'evening'
+  return date.getHours() < 12 ? 'morning' : 'afternoon'
+}
+
 /** Phases worth showing as tabs today (no Pickup on days off). */
 export function phasesFor(date: Date, schedule?: Schedule) {
   const school = isSchoolDay(schedule, date)
