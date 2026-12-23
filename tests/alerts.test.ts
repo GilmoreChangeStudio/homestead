@@ -43,6 +43,13 @@ describe('reading alerts', () => {
   })
 })
 
+it('keeps the newest message about an alert, whatever order they come in', () => {
+  const older = feature({ id: 'old' })
+  const newer = feature({ id: 'new', sent: '2026-12-23T09:00:00-05:00' })
+  expect(parse(newer, older).map((a) => a.id)).toEqual(['new'])
+  expect(parse(older, newer).map((a) => a.id)).toEqual(['new'])
+})
+
 describe('popping up once', () => {
   const [first] = parse(feature())
   const seen = [first.key, first.id]
@@ -84,7 +91,7 @@ it('splits the official wording into labelled parts', () => {
     { label: 'Where', text: 'Washtenaw County.' },
     { text: 'Snow may drift.' },
   ])
-  expect(alertParts('HAZARD...Tornado.\n\nSOURCE...Radar indicated rotation.')[0]).toEqual({ label: 'Hazard', text: 'Tornado.' })
+  expect(alertParts('TORTSA\n\nHAZARD...Tornado.\n\nSOURCE...Radar indicated rotation.')[0]).toEqual({ label: 'Hazard', text: 'Tornado.' })
 })
 
 describe('asking for alerts', () => {

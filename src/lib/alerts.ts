@@ -22,6 +22,7 @@ export interface WeatherAlert {
   sender: string // "NWS Detroit/Pontiac MI"
   starts?: number
   ends?: number // missing when it's in effect until further notice
+  sent: number
   /** When to stop showing a saved copy that can't be refreshed. */
   dropAt?: number
 }
@@ -69,10 +70,12 @@ export function parseAlerts(data: unknown): WeatherAlert[] {
       starts: ms(p.onset) ?? ms(p.effective),
       // `expires` is when the message runs out, not the weather, so only use it for alerts that have no numbered life of their own.
       ends: ends ?? (vtec ? undefined : expires),
+      sent: ms(p.sent) ?? 0,
       dropAt: ends ?? expires,
     })
   }
-  const uniq = [...new Map(out.map((a) => [a.key, a])).values()]
+  // The newest message about each alert wins.
+  const uniq = [...new Map(out.sort((a, b) => a.sent - b.sent).map((a) => [a.key, a])).values()]
   return uniq.sort((a, b) => Number(b.extreme) - Number(a.extreme) || LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || (a.starts ?? 0) - (b.starts ?? 0))
 }
 
@@ -116,7 +119,8 @@ export function alertParts(description: string): AlertPart[] {
     .replace(/\r/g, '')
     .split(/\n\s*\n|\n(?=\s*\*\s)|\n(?=[A-Z][A-Z /]{2,30}\.\.\.)/)
     .map((block) => block.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
+    // Some open with a routing code such as "TORTSA".
+    .filter((block) => block && !/^[A-Z]{6}$/.test(block))
     .map((block) => {
       const m = block.match(/^(?:\* )?([A-Z][A-Z /]{2,30})\.\.\.\s*(.+)$/)
       if (!m) return { text: block.replace(/^\* /, '') }
