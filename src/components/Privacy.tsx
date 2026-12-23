@@ -56,6 +56,11 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
             Read the full privacy policy
           </a>
         </p>
+        <p>
+          <a className="link" href={serverUrl('/support.html')} target="_blank" rel="noopener">
+            Help and support
+          </a>
+        </p>
       </div>
       <button className="btn block" onClick={onClose}>
         Got it
