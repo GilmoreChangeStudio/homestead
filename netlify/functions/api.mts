@@ -20,7 +20,9 @@ import { activityFrom, type ActivityEntry } from '../../src/shared/activity.ts'
 import { cleanPrefs, cleanSub, getPush, lastDeviceFailure, pushKey, recordActivity, savePush, sendTo, type Device } from '../lib/push.ts'
 import { apnsReady, cleanDeviceToken } from '../lib/apns.ts'
 import { cleanWrap, keyNamesFor, keyViewFor, sanitizeSealed, scopeOf, usesOldKeys, type Wrap } from '../../src/shared/envelope.ts'
+import { withCors } from '../lib/cors.ts'
 import { db } from '../lib/db.ts'
+import { endFaceLogin, endFaceLogins, faceCaller, keepFaceLogin } from '../lib/face-login.ts'
 
 // Household data lives in Netlify Blobs, one JSON document per family.
 // Writes are guarded by ETag (compare-and-swap) and merged per item, so two
@@ -41,11 +43,14 @@ interface Vault {
   recovery?: string // their account secret, sealed with their recovery code, if they saved one
   passkeys?: VaultPasskey[] // the same secret, sealed so a passkey (Face ID) opens it
   createdAt: number
+  /** Set by a new password: no Face ID logins until someone who has the password and this account key turns them back on. */
+  loginPaused?: true
 }
 /** The passkey itself stays on the person's devices. We hold its public id and a box we can't open. */
 interface VaultPasskey {
   id: string
   box: string
+  box2?: string // the same, opened by an answer that doesn't need to know who's asking (logging in)
   synced: boolean // carried by Apple, Google or a password manager
   at: number
 }
@@ -77,7 +82,7 @@ function cleanPasskey(v: unknown): VaultPasskey | null {
   const p = v as Record<string, unknown>
   const box = cleanB64(p.box, 500)
   if (typeof p.id !== 'string' || p.id.length > 1400 || !B64URL.test(p.id) || !box) return null
-  return { id: p.id, box, synced: p.synced === true, at: Date.now() }
+  return { id: p.id, box, box2: cleanB64(p.box2, 500) ?? undefined, synced: p.synced === true, at: Date.now() }
 }
 
 async function fingerprint(jwk: JsonWebKey): Promise<string> {
@@ -185,6 +190,17 @@ async function mutateFamily(id: string, fn: (doc: FamilyDoc) => FamilyDoc): Prom
   throw new Error('Household is busy, try again')
 }
 
+/** Change someone's vault, if they have one, without losing a change made at the same moment. */
+async function editVault(userId: string, fn: (v: Vault) => Vault | null) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const cur = await db().getWithMetadata(`vault/${userId}`, { type: 'json' })
+    const next = cur && fn(cur.data as Vault)
+    if (!cur || !next) return
+    if ((await db().setJSON(`vault/${userId}`, next, { onlyIfMatch: cur.etag })).modified) return
+  }
+  throw new Error('Busy, please try again')
+}
+
 function newCode() {
   // Unambiguous characters only, easy to read aloud.
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -200,34 +216,18 @@ async function closeFamily(doc: FamilyDoc) {
 }
 
 /**
- * The iPhone and Android apps run at their own addresses (capacitor://localhost,
- * https://localhost), so the browser inside them asks before each call. Only
- * these exact app addresses are let in; any other site still can't call the API.
- */
-const APP_ORIGINS = new Set(['capacitor://localhost', 'https://localhost'])
-const CORS_HEADERS = {
-  'access-control-allow-methods': 'POST, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type, x-homestead-client',
-  'access-control-max-age': '86400',
-  vary: 'origin',
-}
-
-function withCors(req: Request, res: Response): Response {
-  const origin = req.headers.get('origin')
-  if (!origin || !APP_ORIGINS.has(origin)) return res
-  const out = new Response(res.body, res)
-  for (const [k, v] of Object.entries(CORS_HEADERS)) out.headers.set(k, v)
-  out.headers.set('access-control-allow-origin', origin)
-  return out
-}
-
-/**
  * Who is calling. A browser on the site sends its login as a cookie, which
  * Netlify reads for us. The apps send it as "Authorization: Bearer"; if Netlify
  * hasn't already read that, ask Identity itself whether the token is good.
  */
-type CallUser = { id: string; email?: string; name?: string }
+type CallUser = { id: string; email?: string; name?: string; faceKey?: string }
 async function callerOf(req: Request, context: Context): Promise<CallUser | null> {
+  // Logged in with Face ID: our own login, which wins over any leftover cookie.
+  const face = req.headers.get('x-homestead-login')
+  if (face) {
+    const who = await faceCaller(face)
+    return who && { id: who.id, email: who.email, faceKey: who.key }
+  }
   const user = await getUser()
   if (user) return user
   const token = /^Bearer ([A-Za-z0-9._-]{20,4096})$/.exec(req.headers.get('authorization') ?? '')?.[1]
@@ -252,16 +252,17 @@ export default async (req: Request, context: Context) => {
 
 async function handle(req: Request, context: Context): Promise<Response> {
   if (req.method !== 'POST') return fail('Method not allowed', 405)
-  const user = await callerOf(req, context)
-  if (!user) return fail('Please sign in', 401)
-
   let body: Record<string, unknown> = {}
   try {
-    body = await req.json()
+    body = (await req.json()) ?? {}
   } catch {
     /* empty body */
   }
   const action = context.params.action ?? 'sync'
+
+  const user = await callerOf(req, context)
+  if (!user) return fail('Please sign in', 401)
+
   const changes: Partial<HouseholdData> = sanitizeIncoming(body.changes)
   const link = (await db().get(`users/${user.id}`, { type: 'json' })) as UserLink | null
   const memberName = (user.name || user.email?.split('@')[0] || 'Member').slice(0, 40)
@@ -518,8 +519,30 @@ async function handle(req: Request, context: Context): Promise<Response> {
       await db().delete(pushKey(user.id))
       await db().delete(`vault/${user.id}`)
       await db().delete(`pair/${user.id}`)
+      await endFaceLogins(user.id)
       await admin.deleteUser(user.id)
       return json({ deleted: true })
+    }
+
+    case 'login-end': {
+      // Signing out of a Face ID login on this device.
+      if (user.faceKey) await endFaceLogin(user.faceKey)
+      return json({ ended: true })
+    }
+
+    case 'logins-end': {
+      // A new password: end every other Face ID login, in case someone else is using one. Someone who
+      // had the old password could also have swapped in their own account key, so new ones wait
+      // until a device with the new password shows it can open this one (login-resume).
+      await editVault(user.id, (v) => ({ ...v, loginPaused: true }))
+      await endFaceLogins(user.id, user.faceKey)
+      return json({ ended: true })
+    }
+
+    case 'login-resume': {
+      if (user.faceKey) return fail('Log in with your email and password first', 403)
+      await editVault(user.id, ({ loginPaused, ...v }) => (void loginPaused, v.fp === body.fp ? v : null))
+      return json({ resumed: true })
     }
 
     // ---- End-to-end encryption ----
@@ -536,8 +559,11 @@ async function handle(req: Request, context: Context): Promise<Response> {
       const ways = { recovery, passkeys: passkey ? [passkey] : [] }
       if (!pub || !privEnc || !hasSpareKey(ways)) return fail('Those keys don’t look right', 400)
       const vault: Vault = { pub, fp: await fingerprint(pub), privEnc, ...ways, createdAt: Date.now() }
-      if (body.replace === true) await db().setJSON(`vault/${user.id}`, vault)
-      else {
+      if (body.replace === true) {
+        await keepFaceLogin(user.faceKey, { fp: vault.fp })
+        await db().setJSON(`vault/${user.id}`, vault)
+        await endFaceLogins(user.id, user.faceKey)
+      } else {
         const { modified } = await db().setJSON(`vault/${user.id}`, vault, { onlyIfNew: true })
         if (!modified) return fail('This account already has keys', 409)
       }
@@ -564,6 +590,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
         if (action === 'passkey-remove') {
           next.passkeys = (vault.passkeys ?? []).filter((p) => p.id !== body.id)
           if (!hasSpareKey(next)) return fail('Save a recovery code first, so you still have a way back in', 409)
+          if (typeof body.id === 'string') await keepFaceLogin(user.faceKey, { passkey: body.id })
         } else {
           // Sealed for a key that has since been replaced: it would open nothing.
           if (body.fp !== vault.fp) return fail('Your account key changed. Close the app and open it again.', 409)
@@ -574,6 +601,8 @@ async function handle(req: Request, context: Context): Promise<Response> {
           } else {
             const passkey = cleanPasskey(body.passkey)
             if (!passkey) return fail('That passkey doesn’t look right', 400)
+            // The same passkey again (sealed for logging in too): keep the day it was added.
+            passkey.at = vault.passkeys?.find((p) => p.id === passkey.id)?.at ?? passkey.at
             next.passkeys = [...(vault.passkeys ?? []).filter((p) => p.id !== passkey.id), passkey]
             if (next.passkeys.length > MAX_PASSKEYS) return fail('That’s as many as we can keep. Remove one first.', 409)
           }

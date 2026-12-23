@@ -38,7 +38,7 @@ public class HomesteadPasskeyPlugin: CAPPlugin, CAPBridgedPlugin {
         let request = provider.createCredentialRegistrationRequest(challenge: challenge, name: name, userID: userId)
         request.userVerificationPreference = .required
         request.excludedCredentials = ids(call, "exclude")
-        request.prf = .inputValues(.init(saltInput1: salt))
+        request.prf = .inputValues(.init(saltInput1: salt, saltInput2: data(call, "salt2")))
         run(request, call)
     }
 
@@ -51,7 +51,7 @@ public class HomesteadPasskeyPlugin: CAPPlugin, CAPBridgedPlugin {
         let request = provider.createCredentialAssertionRequest(challenge: challenge)
         request.userVerificationPreference = .required
         request.allowedCredentials = ids(call, "allow")
-        request.prf = .inputValues(.init(saltInput1: salt), perCredentialInputValues: nil)
+        request.prf = .inputValues(.init(saltInput1: salt, saltInput2: data(call, "salt2")), perCredentialInputValues: nil)
         run(request, call)
     }
 
@@ -114,16 +114,23 @@ private final class PasskeyRequest: NSObject, ASAuthorizationControllerDelegate,
     func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
         guard #available(iOS 18.0, *) else { return }
         var id: Data?
+        var userId: Data?
         var key: SymmetricKey?
+        var key2: SymmetricKey?
         if let made = authorization.credential as? ASAuthorizationPlatformPublicKeyCredentialRegistration {
             id = made.credentialID
             key = made.prf?.first
+            key2 = made.prf?.second
         } else if let used = authorization.credential as? ASAuthorizationPlatformPublicKeyCredentialAssertion {
             id = used.credentialID
+            userId = used.userID
             key = used.prf?.first
+            key2 = used.prf?.second
         }
         var answer: [String: Any] = ["id": id?.base64URL ?? ""]
         if let key { answer["prf"] = key.withUnsafeBytes { Data($0) }.base64EncodedString() }
+        if let key2 { answer["prf2"] = key2.withUnsafeBytes { Data($0) }.base64EncodedString() }
+        if let userId { answer["userId"] = userId.base64EncodedString() }
         done(.success(answer))
     }
 

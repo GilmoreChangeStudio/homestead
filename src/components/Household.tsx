@@ -7,6 +7,7 @@ import {
   joinFamily,
   leaveFamily,
   requestReset,
+  signInWithFace,
   signIn,
   signOut,
   signUp,
@@ -18,6 +19,7 @@ import {
   useMyName,
 } from '../lib/sync'
 import { useAccess } from '../lib/access'
+import { passkeysHere, unlockName, wasCancelled } from '../lib/passkey'
 import { lastEmail } from '../lib/session'
 import { roleOf } from '../shared/access'
 import { HELPER_SECTIONS, type HelperSection, type Member, type Role } from '../shared/model'
@@ -713,6 +715,23 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
   const [info, setInfo] = useState<string | null>(null)
   const [sentTo, setSentTo] = useState<string | null>(null)
 
+  const [face, setFace] = useState(false)
+  useEffect(() => void passkeysHere().then(setFace), [])
+  const logInWithFace = async () => {
+    setBusy(true)
+    setErr(null)
+    try {
+      await signInWithFace()
+      onClose()
+    } catch (e) {
+      if (wasCancelled(e)) setErr({ text: `That was cancelled, or ${unlockName()} isn’t set up for your account yet. You can log in with your email.` })
+      else if ((e as { status?: number }).status === 429) setErr({ text: 'Too many tries. Wait a minute, or log in with your email.' })
+      else setErr(friendly(e as Error, mode))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const switchTo = (m: AuthMode) => {
     setMode(m)
     if (m === 'signin' && !email) setEmail(lastEmail())
@@ -783,6 +802,14 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
             void submit()
           }}
         >
+          {mode === 'signin' && face && (
+            <>
+              <button type="button" className="btn block" disabled={busy} onClick={() => void logInWithFace()}>
+                Log in with {unlockName()}
+              </button>
+              <p className="or">or use your email</p>
+            </>
+          )}
           {mode === 'reset' && <p style={{ marginTop: 0 }}>Enter the email you log in with. We’ll send a link to choose a new password.</p>}
           {mode === 'signup' && (
             <div className="field">
@@ -831,7 +858,7 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
             </div>
           )}
           {info && <p className="ok">{info}</p>}
-          <button className="btn block" disabled={busy}>
+          <button className={mode === 'signin' && face ? 'btn ghost block' : 'btn block'} disabled={busy}>
             {busy ? 'One moment…' : mode === 'signup' ? 'Create account' : mode === 'signin' ? 'Log in' : 'Email me a reset link'}
           </button>
           {mode === 'reset' && (

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { newSecret, openWith, passkeyKey, sealWith } from '../lib/crypto'
-import { makePasskey, passkeysHere, unlockName, usePasskey } from '../lib/passkey'
+import { findPasskey, makePasskey, passkeysHere, unlockName } from '../lib/passkey'
 
 // Test copies only, at /?face-id-test: two taps that show whether this device's
-// Face ID can lock something and open it again. The same code the app uses, on
+// Face ID can log someone in and open what it locked, without being told who they are. The same code the app uses, on
 // throwaway data. No account, and nothing is sent anywhere.
 
 const WHO = 'face-id-test'
@@ -36,12 +36,14 @@ export function FaceIdTest() {
   const make = run(async () => {
     const p = await makePasskey(WHO, 'Homestead test', [])
     const secret = newSecret()
-    return { at: 'made', id: p.id, box: await sealWith(await passkeyKey(p.prf, WHO), secret, AAD), expect: secret.join() }
+    if (!p.prf2) return { at: 'failed', why: `${name} made a key, but not one that can log you in with a single tap.`, detail: 'No second answer' }
+    return { at: 'made', id: p.id, box: await sealWith(await passkeyKey(p.prf2, WHO), secret, AAD), expect: secret.join() }
   })
   const unlock = run(async () => {
     if (step.at !== 'made') return step
-    const p = await usePasskey(WHO, [step.id])
-    const opened = await openWith(await passkeyKey(p.prf, WHO), step.box, AAD).catch(() => null)
+    const p = await findPasskey('')
+    if (p.userId !== WHO || !p.prf2) return { at: 'failed', why: `${name} worked, but not in a way that can log you in.`, detail: p.prf2 ? 'Wrong person' : 'No second answer' }
+    const opened = await openWith(await passkeyKey(p.prf2, WHO), step.box, AAD).catch(() => null)
     if (opened?.join() !== step.expect) return { at: 'failed', why: `${name} worked, but it gave back a different key.`, detail: 'Key mismatch' }
     // Ask the phone to put the throwaway passkey away. Older versions ignore this.
     await PublicKeyCredential.signalUnknownCredential?.({ rpId: location.hostname, credentialId: step.id }).catch(() => undefined)
@@ -57,7 +59,7 @@ export function FaceIdTest() {
         {step.at === 'done' && (
           <>
             <h1>It works.</h1>
-            <p className="lead">{name} locked something and opened it again. That’s the whole test. You can close this page.</p>
+            <p className="lead">{name} can log you in and unlock your lists with one tap. That’s the whole test. You can close this page.</p>
           </>
         )}
         {step.at === 'failed' && (
@@ -73,14 +75,14 @@ export function FaceIdTest() {
         )}
         {(step.at === 'start' || step.at === 'loading') && (
           <>
-            <h1>Test {name}</h1>
+            <h1>Test logging in with {name}</h1>
             <p className="lead">Two taps. No login, and it doesn’t touch your household.</p>
           </>
         )}
         {step.at === 'made' && (
           <>
             <h1>Halfway there.</h1>
-            <p className="lead">{name} made a key. Now see if it opens the lock.</p>
+            <p className="lead">{name} made a key. Now see if it can log you in.</p>
           </>
         )}
       </div>
@@ -92,7 +94,7 @@ export function FaceIdTest() {
         )}
         {step.at === 'made' && (
           <button className="btn block" disabled={busy} onClick={unlock}>
-            Unlock with {name}
+            Log in with {name}
           </button>
         )}
         {step.at === 'failed' && step.detail !== 'Not supported' && (

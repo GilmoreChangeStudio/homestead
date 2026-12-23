@@ -1,5 +1,5 @@
-import { KEY_NAMES, keyNameFor, OPEN_FIELDS, type Envelope, type KeyName } from '../shared/envelope'
-import type { Base, CollectionName } from '../shared/model'
+import { KEY_NAMES, keyNameFor, OPEN_FIELDS, type Envelope, type KeyName } from '../shared/envelope.ts'
+import type { Base, CollectionName } from '../shared/model.ts'
 
 // The locks. Only the browser's built-in WebCrypto, no third-party code:
 // AES-256-GCM for items, P-256 ECDH + HKDF to seal keys to a person or a
