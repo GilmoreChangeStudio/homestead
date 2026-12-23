@@ -26,6 +26,7 @@ import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
 import { PrivacySheet } from './Privacy'
 import { NotificationsCard } from './Notify'
 import { scheduleOf } from '../lib/day'
+import { setLook, useLook, type Look } from '../lib/night'
 import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
 import { Sheet } from './ui'
@@ -113,6 +114,8 @@ export function Household({ focus }: { focus?: string }) {
         </div>
       </section>
 
+      <LightAndDark />
+
       <div style={{ textAlign: 'center', margin: '4px 0 24px' }}>
         <button className="textlink" onClick={() => setPrivacy(true)}>
           🔒 What we keep and why
@@ -155,6 +158,33 @@ export function Household({ focus }: { focus?: string }) {
         </Sheet>
       )}
     </div>
+  )
+}
+
+const LOOKS: { id: Look; label: string; what: string }[] = [
+  { id: 'auto', label: 'Day & night', what: 'Light during the day, then dark in the evening until 5 AM.' },
+  { id: 'light', label: 'Always light', what: 'Light all day and all night.' },
+  { id: 'dark', label: 'Always dark', what: 'Dark all day and all night.' },
+]
+
+function LightAndDark() {
+  const look = useLook()
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Light and dark</h2>
+      </div>
+      <div className="pills" role="group" aria-label="Light and dark">
+        {LOOKS.map((l) => (
+          <button key={l.id} aria-pressed={look === l.id} onClick={() => setLook(l.id)}>
+            {l.label}
+          </button>
+        ))}
+      </div>
+      <p className="muted" style={{ margin: '12px 0 0', fontSize: 14 }}>
+        {LOOKS.find((l) => l.id === look)!.what} Only changes this device.
+      </p>
+    </section>
   )
 }
 

@@ -12,12 +12,13 @@ import { nativePushHere as iPhoneApp } from './nativePush'
 // the passkey to the person's next phone, still locked to them.
 
 /**
- * The address passkeys belong to. Settle it before the first real household
- * turns this on: changing it later stops every saved passkey from working.
+ * The address passkeys belong to. Never change it once a real household has
+ * turned this on: every saved passkey would stop working. The app's old
+ * address can use them too, because this one lists it in /.well-known/webauthn.
  * The iPhone app names the same address in App.entitlements (webcredentials),
  * and that address must serve /.well-known/apple-app-site-association.
  */
-export const PASSKEY_ADDRESS = 'myhomestead.netlify.app'
+export const PASSKEY_ADDRESS = 'gethomestead.app'
 // Test copies and local builds use their own address, so they never mix with the real app.
 const rpId = () => (!isNative() && (isTestCopy() || location.hostname === 'localhost') ? location.hostname : PASSKEY_ADDRESS)
 

@@ -31,7 +31,7 @@
   color-scheme: light;
 }
 
-/* Evening (and phones set to dark mode): the same page, in deep teal. */
+/* Night: the same page, in deep teal. When it applies is decided in lib/night.ts. */
 :root[data-night],
 :root[data-night] body {
   --paper: #15303a;
@@ -49,25 +49,6 @@
   --bar: #0f252d;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
   color-scheme: dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #15303a;
-    --surface: #1c3943;
-    --surface-2: #24434e;
-    --ink: #f5f0e8;
-    --ink-2: #d3dcdc;
-    --muted: #9db0b2;
-    --line: #2e4c57;
-    --rule: #f5f0e8;
-    --terracotta: #f08a66;
-    --sky: #8cc3ea;
-    --link: #e2b65c;
-    --accent-ink: #15303a;
-    --bar: #0f252d;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
-    color-scheme: dark;
-  }
 }
 
 * {
@@ -2233,12 +2214,6 @@ textarea.input {
   background: none;
   color: var(--gold);
 }
-@media (prefers-color-scheme: dark) {
-  .cover h1 .mk {
-    background: none;
-    color: var(--gold);
-  }
-}
 .cover .dek {
   margin: 0;
   font-size: 17px;
@@ -2702,12 +2677,6 @@ textarea.input {
 :root[data-night] .me {
   background: var(--gold);
   color: #1f3e47;
-}
-@media (prefers-color-scheme: dark) {
-  .me {
-    background: var(--gold);
-    color: #1f3e47;
-  }
 }
 .day-events {
   list-style: none;

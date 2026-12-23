@@ -19,7 +19,13 @@
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "geolocation=(self), camera=(), microphone=()"
 
-# Tells iPhones which links open the Homestead app (invites, password reset).
+# Lets the app's old address use the same passkeys (Face ID) as gethomestead.app.
+[[headers]]
+  for = "/.well-known/webauthn"
+  [headers.values]
+    Content-Type = "application/json"
+
+# Tells iPhones which links open the Homestead app (invites, password reset) and whose passkeys it may use.
 [[headers]]
   for = "/.well-known/apple-app-site-association"
   [headers.values]
