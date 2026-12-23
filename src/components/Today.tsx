@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { completion, formatTime, ymd, isSchoolDay, minutes, partOfDay, phaseAt, scheduleOf, type Phase } from '../lib/day'
 import { headsUp, outfitFor, summarize, type HeadsUp } from '../lib/outfit'
 import { live, store, uid, useStore } from '../lib/store'
@@ -40,7 +40,7 @@ function splitHeadline(text: string): [string, string] {
   return m ? [m[1], m[2]] : ['', text]
 }
 
-export function Today({ go }: { go: Go }) {
+export function Today({ go, alertBar }: { go: Go; alertBar?: ReactNode }) {
   const settings = useStore((s) => s.settings)
   const kidsMap = useStore((s) => s.kids)
   const todosMap = useStore((s) => s.todos)
@@ -111,6 +111,7 @@ export function Today({ go }: { go: Go }) {
         </span>
       </header>
 
+      {alertBar}
       <Clock now={now} settings={settings} eventsMap={access.events ? eventsMap : undefined} />
 
       <section className="cover" aria-label="Today">

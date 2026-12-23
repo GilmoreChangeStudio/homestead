@@ -11,7 +11,8 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
         <h4>Your town</h4>
         <p>
           We send your town (or a rough location, accurate to about a kilometer) to our weather provider, Open-Meteo, to get your
-          forecast. Nothing else goes with it.
+          forecast, and in the US to the National Weather Service to check for alerts. Nothing else goes with it, and your phone
+          asks them directly, so it doesn’t pass through us.
         </p>
 
         <h4>Your kids</h4>

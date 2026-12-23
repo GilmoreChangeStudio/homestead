@@ -2902,3 +2902,123 @@ textarea.input.qa-input {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* ---------- Weather alerts ---------- */
+.alert-bar,
+.alert {
+  --tone: var(--sky);
+}
+.alert-bar.warning,
+.alert.warning {
+  --tone: var(--terracotta);
+}
+.alert-bar.watch,
+.alert.watch {
+  --tone: var(--gold);
+}
+.alert-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% - 40px);
+  min-height: 56px;
+  margin: 14px 20px 0;
+  padding: 12px 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--tone) 16%, var(--surface));
+  border: 0;
+  border-left: 5px solid var(--tone);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.alert-bar svg,
+.alert summary svg {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.alert-bar > span,
+.alert summary > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--ink-2);
+}
+.alert-bar b,
+.alert summary b {
+  font-size: 17px;
+  color: var(--ink);
+}
+.alert-bar i {
+  font-style: normal;
+  font-weight: 700;
+  font-size: 14px;
+  text-decoration: underline;
+}
+.alerts {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.alert {
+  border-left: 5px solid var(--tone);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.alert summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 14px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--tone) 16%, var(--surface));
+  cursor: pointer;
+  list-style: none;
+}
+.alert summary::-webkit-details-marker {
+  display: none;
+}
+.alert summary::after {
+  content: '›';
+  font-size: 24px;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+.alert[open] summary::after {
+  transform: rotate(90deg);
+}
+.alert p {
+  margin: 14px;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.alert p b,
+.alert-do > b {
+  display: block;
+  font-size: 14px;
+  color: var(--muted);
+}
+.alert-do {
+  border-bottom: 1px solid var(--line);
+  padding: 14px;
+}
+.alert-do p {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+.alert p.muted {
+  font-size: 14px;
+}
+.alert-foot {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
