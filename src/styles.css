@@ -1791,6 +1791,13 @@ textarea.input.mono {
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
 }
 
+.or {
+  margin: 14px 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 /* Preview links: say plainly this isn't the real app. */
 .test-copy {
   position: sticky;

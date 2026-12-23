@@ -24,10 +24,10 @@ interface Saved {
   token?: { access_token?: string; refresh_token?: string; expires_at?: number }
 }
 
-function read(key: string): Saved | null {
+function read(key: string): object | null {
   try {
     const raw = localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as Saved) : null
+    return raw ? (JSON.parse(raw) as object) : null
   } catch {
     return null
   }
@@ -40,7 +40,7 @@ function cookie(name: string, value: string) {
 
 /** Re-write the login cookies so they outlive closing the app, and keep a spare copy. */
 export function keepSignedIn() {
-  const saved = read(GOTRUE)
+  const saved = read(GOTRUE) as Saved | null
   const t = saved?.token
   if (!saved?.url || !t?.access_token) return
   cookie('nf_jwt', t.access_token)
@@ -53,7 +53,7 @@ export function keepSignedIn() {
 }
 
 /** The current login token, for the app's server calls (a browser sends it as a cookie instead). */
-export const loginToken = () => read(GOTRUE)?.token?.access_token ?? null
+export const loginToken = () => (read(GOTRUE) as Saved | null)?.token?.access_token ?? null
 
 /**
  * If Identity dropped the saved login (closed app, or a refresh that failed
@@ -75,6 +75,27 @@ export function restoreSignIn() {
 export function forgetSignIn() {
   try {
     localStorage.removeItem(SPARE)
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---- Logged in with Face ID ---------------------------------------------------
+// Our own login (netlify/lib/face-login.ts), used instead of Identity's.
+
+const FACE = 'hs:face'
+export interface FaceLogin {
+  token: string
+  user: { id: string; email?: string }
+}
+export const faceLogin = (): FaceLogin | null => {
+  const f = read(FACE) as FaceLogin | null
+  return f?.token && f.user?.id ? f : null
+}
+export const keepFaceLogin = (f: FaceLogin) => localStorage.setItem(FACE, JSON.stringify(f))
+export const forgetFaceLogin = () => {
+  try {
+    localStorage.removeItem(FACE)
   } catch {
     /* ignore */
   }

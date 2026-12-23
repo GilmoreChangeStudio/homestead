@@ -26,7 +26,7 @@ import {
   type Locks,
   type Ring,
 } from './crypto'
-import { makePasskey, passkeysHere, usePasskey } from './passkey'
+import { findPasskey, makePasskey, passkeysHere, usePasskey, type Answer } from './passkey'
 
 // This phone's keys.
 //
@@ -48,6 +48,7 @@ export interface VaultRecord {
 export interface PasskeyRecord {
   id: string
   box: string
+  box2?: string // also opens for logging in; added the next time an older passkey is used
   synced: boolean
   at: number
 }
@@ -131,6 +132,7 @@ const codeKey = (userId: string) => `code:${userId}`
 const privAad = (userId: string) => `vault:priv:${userId}`
 const recoveryAad = (userId: string) => `vault:recovery:${userId}`
 const passkeyAad = (userId: string, id: string) => `vault:passkey:${userId}:${id}`
+const passkeyLoginAad = (userId: string, id: string) => `vault:passkey-login:${userId}:${id}`
 const pairAad = (userId: string) => `pair:${userId}`
 
 /** Remember the server's sealed copy, and what ways back in it has. */
@@ -177,10 +179,11 @@ export type NewPasskey = Awaited<ReturnType<typeof makePasskey>>
 /** Make a passkey for a new account key. Must come first after a tap, before anything slow. */
 export const newPasskey = (name: string) => makePasskey(state.userId!, name, [])
 
-const sealForPasskey = async (userId: string, s: Uint8Array, p: NewPasskey) => ({
+const sealForPasskey = async (userId: string, s: Uint8Array, p: { id: string; synced: boolean } & Answer) => ({
   id: p.id,
   synced: p.synced,
   box: await sealWith(await passkeyKey(p.prf, userId), s, passkeyAad(userId, p.id)),
+  box2: p.prf2 && (await sealWith(await passkeyKey(p.prf2, userId), s, passkeyLoginAad(userId, p.id))),
 })
 
 /**
@@ -245,7 +248,8 @@ async function letIn(userId: string, s: Uint8Array) {
 export async function restoreWithPasskey(): Promise<boolean> {
   const userId = state.userId!
   // Ask first: some browsers refuse if anything slow comes between the tap and the question.
-  const { id, prf } = await usePasskey(userId, state.passkeys.map((k) => k.id))
+  const answer = await usePasskey(userId, state.passkeys.map((k) => k.id))
+  const { id, prf } = answer
   const vault = await fetchVault()
   const rec = vault?.passkeys?.find((p) => p.id === id)
   if (!vault || !rec) return false
@@ -258,7 +262,71 @@ export async function restoreWithPasskey(): Promise<boolean> {
   if (!(await unlock(userId, s, vault))) return false
   await local.set(secretKey(userId), s)
   set({ status: 'ready' })
+  void readyForLogin(answer)
   return true
+}
+
+/** A passkey from before Face ID could log in: seal the second box now that we have both answers. */
+async function readyForLogin(answer: { id: string } & Answer) {
+  const userId = state.userId
+  const rec = account?.passkeys?.find((p) => p.id === answer.id)
+  if (!userId || !secret || !account || !rec || rec.box2 || !answer.prf2) return
+  const passkey = await sealForPasskey(userId, secret, { ...answer, synced: rec.synced })
+  await api<{ vault: VaultRecord }>('/api/family/passkey-add', { passkey, fp: account.fp }).then((r) => noteVault(r.vault), () => undefined)
+}
+
+// Who used this device last. Not a secret; it only saves an older passkey from asking twice.
+const LAST = 'hs:lastuser'
+const lastUser = () => {
+  try {
+    return localStorage.getItem(LAST) || ''
+  } catch {
+    return ''
+  }
+}
+export const noteLastUser = (userId: string) => {
+  try {
+    localStorage.setItem(LAST, userId)
+  } catch {
+    /* ignore */
+  }
+}
+
+export interface FaceSession {
+  token: string
+  user: { id: string; email?: string }
+}
+
+/**
+ * Log in and unlock with one passkey, no email or password. The passkey opens
+ * the account secret, the secret opens the private key, and opening the
+ * server's sealed number with that proves it's them (netlify/lib/face-login.ts).
+ * Call straight from a tap. `begin` stores the login; the keys follow.
+ */
+export async function loginWithPasskey(begin: (s: FaceSession) => void) {
+  const guess = lastUser()
+  let answer: { id: string } & Answer
+  const found = (answer = await findPasskey(guess))
+  const { userId, id } = found
+  const start = await api<{ box: string; box2?: string; privEnc: string; ask: string }>('/api/family/face-start', { userId, id })
+  let s: Uint8Array
+  if (start.box2 && found.prf2) s = await openWith(await passkeyKey(found.prf2, userId), start.box2, passkeyLoginAad(userId, id))
+  else {
+    if (guess !== userId) {
+      // An older passkey on a device that hasn't seen this person: ask again, by name this time.
+      noteLastUser(userId)
+      answer = await usePasskey(userId, [id]).catch(() => {
+        throw new Error('Nearly there. Tap it once more to finish.')
+      })
+    }
+    s = await openWith(await passkeyKey(answer.prf, userId), start.box, passkeyAad(userId, id))
+  }
+  const nonce = await openFrom(await openWith(s, start.privEnc, privAad(userId)), start.ask, `login:${userId}`)
+  const session = await api<FaceSession>('/api/family/face-finish', { userId, nonce: b64(nonce) })
+  await local.set(secretKey(userId), s)
+  begin(session)
+  await initKeys(userId)
+  void readyForLogin(answer)
 }
 
 export async function confirmCodeSaved() {

@@ -35,7 +35,7 @@ const env = vi.hoisted(() => {
       return { blobs: [...blobs.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }
     },
   }
-  return { blobs, store, user: null as null | { id: string; email: string; name: string } }
+  return { blobs, store, gone: new Set<string>(), user: null as null | { id: string; email: string; name: string } }
 })
 
 vi.mock('@netlify/blobs', () => ({ getStore: () => env.store }))
@@ -55,7 +55,13 @@ vi.mock('@netlify/identity', () => ({
   getSettings: async () => ({}),
   onAuthChange: () => () => undefined,
   updateUser: async () => env.user,
-  admin: { deleteUser: async () => undefined },
+  admin: {
+    deleteUser: async () => undefined,
+    getUser: async (id: string) => {
+      if (env.gone.has(id)) throw Object.assign(new Error('x'), { status: 404 })
+      return { id, email: `${id}@test` }
+    },
+  },
 }))
 
 type Mods = {
@@ -190,26 +196,36 @@ function seedPlainHousehold() {
  */
 class PasskeyAccount {
   kept = new Map<string, string>()
-  constructor(public synced = true) {}
-  async prf(id: string, input: BufferSource) {
+  owner = new Map<string, Uint8Array>()
+  asked = 0
+  /** `answers`: some devices only answer the first question. */
+  constructor(
+    public synced = true,
+    public answers = 2,
+  ) {}
+  async prf(id: string, q: { first: BufferSource; second?: BufferSource }) {
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(this.kept.get(id)!), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-    return { prf: { enabled: true, results: { first: await crypto.subtle.sign('HMAC', key, input) } } }
+    const say = (input: BufferSource) => crypto.subtle.sign('HMAC', key, input)
+    return { prf: { enabled: true, results: { first: await say(q.first), second: q.second && this.answers > 1 ? await say(q.second) : undefined } } }
   }
   credentials = {
     create: async ({ publicKey }: { publicKey: PublicKeyCredentialCreationOptions }) => {
       const id = b64url(crypto.getRandomValues(new Uint8Array(16)))
       if (publicKey.excludeCredentials?.some((c) => this.kept.has(b64url(new Uint8Array(c.id as ArrayBuffer))))) throw Object.assign(new Error('x'), { name: 'InvalidStateError' })
       this.kept.set(id, crypto.randomUUID())
-      const ext = await this.prf(id, publicKey.extensions!.prf!.eval!.first)
+      this.owner.set(id, publicKey.user.id as Uint8Array)
+      const ext = await this.prf(id, publicKey.extensions!.prf!.eval!)
       const authData = new Uint8Array(37)
       authData[32] = this.synced ? 0x0d : 0x05
       return { rawId: unb64url(id).buffer, response: { getAuthenticatorData: () => authData.buffer }, getClientExtensionResults: () => ext }
     },
     get: async ({ publicKey }: { publicKey: PublicKeyCredentialRequestOptions }) => {
-      const id = publicKey.allowCredentials!.map((c) => b64url(new Uint8Array(c.id as Uint8Array<ArrayBuffer>))).find((i) => this.kept.has(i))
+      this.asked++
+      const allowed = publicKey.allowCredentials!.map((c) => b64url(new Uint8Array(c.id as Uint8Array<ArrayBuffer>)))
+      const id = allowed.length ? allowed.find((i) => this.kept.has(i)) : [...this.kept.keys()].at(-1)
       if (!id) throw Object.assign(new Error('x'), { name: 'NotAllowedError' })
-      const ext = await this.prf(id, publicKey.extensions!.prf!.eval!.first)
-      return { rawId: unb64url(id).buffer, getClientExtensionResults: () => ext }
+      const ext = await this.prf(id, publicKey.extensions!.prf!.eval!)
+      return { rawId: unb64url(id).buffer, response: { userHandle: this.owner.get(id) }, getClientExtensionResults: () => ext }
     },
   }
 }
@@ -221,6 +237,7 @@ function holdPasskeys(a: PasskeyAccount | null) {
 beforeEach(async () => {
   holdPasskeys(null)
   env.blobs.clear()
+  env.gone.clear()
   vi.resetModules()
   handler = (await import('../netlify/functions/api.mts')).default as never
 })
@@ -924,6 +941,164 @@ describe('getting back in with a passkey', () => {
     expect((await call('vault-create', { pub: v.pub, privEnc: v.privEnc, replace: true, passkey: { id: 'abc', box: 'AAAA', synced: false } })).status).toBe(400)
     expect((await call('passkey-add', { fp: 'old', passkey: { id: 'abc', box: 'AAAA', synced: true } })).status).toBe(409)
     expect(vault()).toEqual(v)
+  })
+})
+
+describe('logging in with a passkey', () => {
+  const vault = () => JSON.parse(env.blobs.get('vault/james')!.data)
+  const logins = () => [...env.blobs.keys()].filter((k) => k.startsWith('login/'))
+  /** A step on a phone with no email-and-password login at all, so only the Face ID login can let it in. */
+  const alone = <T>(p: Phone, fn: (m: Mods) => Promise<T>) =>
+    on(p, (m) => {
+      env.user = null
+      return fn(m)
+    })
+  /** James, with a locked household, on a phone set up with a passkey. */
+  async function household(apple: PasskeyAccount) {
+    seedPlainHousehold()
+    holdPasskeys(apple)
+    const p = await phone('james', 'James')
+    await on(p, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+      await sync.syncNow({ full: true })
+      await sync.lockHousehold()
+    })
+    return p
+  }
+  const sees = async ({ sync, store }: Mods) => {
+    await sync.syncNow({ full: true })
+    return store.store.get().todos.t1?.title
+  }
+
+  it('logs in and unlocks a new phone in one go, stays in, and ends when they sign out', async () => {
+    const apple = new PasskeyAccount()
+    await household(apple)
+    const next = await phone('james', 'James')
+    await alone(next, async (m) => {
+      await m.sync.signInWithFace()
+      expect(m.keys.keysState().status).toBe('ready')
+      expect(await sees(m)).toBe('Call the dentist')
+    })
+    expect(apple.asked).toBe(1)
+    // The server keeps neither the login itself nor anything the passkey said.
+    const { token } = JSON.parse(next.ls.getItem('hs:face')!)
+    expect(serverText()).not.toContain(token.split('.')[2])
+    for (const secret of apple.kept.values()) expect(serverText()).not.toContain(secret)
+
+    await restart(next)
+    await alone(next, async (m) => {
+      await m.keys.initKeys('james')
+      expect(m.keys.keysState().status).toBe('ready')
+      await m.sync.api('/api/family/vault', {})
+      ;(globalThis as Record<string, unknown>).document = { addEventListener: () => undefined }
+      location.hash = ''
+      await m.sync.initAuth()
+      await m.sync.signOut()
+    })
+    expect(logins()).toHaveLength(0)
+    const stale = await handler(new Request('https://app.test/', { method: 'POST', headers: { 'x-homestead-login': token }, body: '{}' }), { params: {} })
+    expect(stale.status).toBe(401)
+  })
+
+  it('works with a passkey saved before this existed: twice the first time, once after', async () => {
+    const apple = new PasskeyAccount()
+    await household(apple)
+    const v = vault()
+    delete v.passkeys[0].box2
+    await env.store.setJSON('vault/james', v)
+    const next = await phone('james', 'James')
+    await alone(next, async (m) => {
+      await m.sync.signInWithFace()
+      expect(await sees(m)).toBe('Call the dentist')
+    })
+    expect(apple.asked).toBe(2)
+    await vi.waitFor(() => expect(vault().passkeys[0].box2).toBeTruthy())
+    expect(vault().passkeys[0].at).toBe(v.passkeys[0].at)
+    const third = await phone('james', 'James')
+    await alone(third, async (m) => {
+      await m.sync.signInWithFace()
+      expect(await sees(m)).toBe('Call the dentist')
+    })
+    expect(apple.asked).toBe(3)
+  })
+
+  it('works on a device that only answers one question', async () => {
+    await household(new PasskeyAccount(true, 1))
+    expect(vault().passkeys[0].box2).toBeUndefined()
+    const next = await phone('james', 'James')
+    await alone(next, async (m) => {
+      await m.sync.signInWithFace()
+      expect(await sees(m)).toBe('Call the dentist')
+    })
+  })
+
+  it('needs the account key: knowing the passkey’s name isn’t enough, and an answer works once', async () => {
+    await household(new PasskeyAccount())
+    env.user = null
+    const call = async (action: string, body: unknown) => {
+      const r = await handler(new Request('https://app.test/', { method: 'POST', body: JSON.stringify(body) }), { params: { action } })
+      return { status: r.status, body: await r.json() }
+    }
+    const id = vault().passkeys[0].id
+    expect((await call('face-start', { userId: 'james', id: 'made-up' })).status).toBe(404)
+    expect((await call('face-start', { userId: '../users/james', id })).status).toBe(404)
+    expect((await call('face-start', null)).status).toBe(404)
+    expect((await call('face-start', { userId: 'james', id })).status).toBe(200)
+    expect((await call('face-finish', { userId: 'james', nonce: 'AAAA' })).status).toBe(403)
+    expect((await call('face-finish', { userId: 'james' })).status).toBe(403)
+    expect((await call('vault', {})).status).toBe(401)
+    expect(logins()).toHaveLength(0)
+
+    // Watch a real login go by, then try its answer again.
+    let answer = ''
+    const real = globalThis.fetch
+    globalThis.fetch = ((i: string, init: RequestInit) => {
+      if (String(i).endsWith('face-finish')) answer = String(init.body)
+      return real(i, init)
+    }) as typeof fetch
+    const next = await phone('james', 'James')
+    await alone(next, ({ sync }) => sync.signInWithFace()).finally(() => (globalThis.fetch = real))
+    expect((await call('face-finish', JSON.parse(answer))).status).toBe(403)
+  })
+
+  it('stops for other devices after a new password, a removed passkey or a lost phone, but not for this one', async () => {
+    const apple = new PasskeyAccount()
+    const first = await household(apple)
+    const login = async () => {
+      const p = await phone('james', 'James')
+      await alone(p, ({ sync }) => sync.signInWithFace())
+      return p
+    }
+    const isIn = (p: Phone) => alone(p, ({ sync }) => sync.api('/api/family/vault', {}).then(() => true, () => false))
+
+    const lost = await login()
+    expect(await isIn(lost)).toBe(true)
+    await on(first, ({ sync }) => sync.setNewPassword('new password'))
+    expect(await isIn(lost)).toBe(false)
+
+    const [a, b] = [await login(), await login()]
+    await alone(a, async ({ keys, crypto }) => {
+      await keys.saveNewCode(crypto.newRecoveryCode())
+      await keys.removePasskey(keys.keysState().passkeys[0].id)
+    })
+    expect([await isIn(a), await isIn(b)]).toEqual([true, false])
+    await alone(a, ({ keys }) => keys.addPasskey('james@test').catch(() => undefined))
+
+    const c = await login()
+    await alone(a, async ({ sync, keys }) => sync.replaceAccountKey(await keys.newPasskey('james@test')))
+    expect([await isIn(a), await isIn(c)]).toEqual([true, false])
+  })
+
+  it('goes with the account when it’s deleted, here or by the host', async () => {
+    await household(new PasskeyAccount())
+    const next = await phone('james', 'James')
+    env.gone.add('james')
+    await expect(alone(next, ({ sync }) => sync.signInWithFace())).rejects.toThrow()
+    env.gone.clear()
+    await alone(next, ({ sync }) => sync.signInWithFace())
+    await alone(next, ({ sync }) => sync.deleteAccount())
+    expect([...env.blobs.keys()].filter((k) => k.includes('james'))).toEqual([])
   })
 })
 

@@ -1,5 +1,5 @@
 import * as identity from '@netlify/identity'
-import { forgetSignIn, keepSignedIn, rememberEmail, restoreSignIn } from './session'
+import { faceLogin, forgetFaceLogin, forgetSignIn, keepFaceLogin, keepSignedIn, rememberEmail, restoreSignIn } from './session'
 import { useSyncExternalStore } from 'react'
 import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
 import type { KeyView, Wrap } from '../shared/envelope'
@@ -13,6 +13,8 @@ import {
   type NewPasskey,
   keysReady,
   keysState,
+  loginWithPasskey,
+  noteLastUser,
   locksFor,
   locksWith,
   myWrap,
@@ -32,9 +34,12 @@ import { openFamily, sealChanges } from './locked'
 
 // ---- Auth -----------------------------------------------------------------
 
+/** Whoever is logged in, by password (Identity) or Face ID (ours). */
+type Person = Pick<identity.User, 'id' | 'email' | 'name'>
+
 export interface AuthState {
   ready: boolean
-  user: identity.User | null
+  user: Person | null
   available: boolean // false when Identity isn't enabled on this deploy (e.g. local dev)
   /** Arrived from a password-reset email: 'ready' to choose a new password, or the link was 'expired'. */
   recovery?: 'ready' | 'expired'
@@ -71,13 +76,15 @@ export async function initAuth() {
   }
   // Put back a login the phone dropped when the app was closed, before Identity looks.
   restoreSignIn()
-  const user = await identity.getUser()
+  const byPassword = await identity.getUser()
+  if (byPassword) forgetFaceLogin()
+  const user = byPassword ?? faceLogin()?.user ?? null
   keepSignedIn()
   setAuth({ ready: true, user })
   identity.onAuthChange((event, u) => {
     if (event === 'logout') forgetSignIn()
     else keepSignedIn()
-    setAuth({ user: u ?? null })
+    setAuth({ user: u ?? faceLogin()?.user ?? null })
   })
   // Phones may close the app without warning once it's in the background.
   document.addEventListener('visibilitychange', () => {
@@ -119,6 +126,7 @@ export const useMyName = () => {
 
 /** Every signed-in phone needs its keys first; then sync. */
 async function afterSignIn(userId: string) {
+  noteLastUser(userId)
   await initKeys(userId)
   if (store.get().family) void syncNow()
   else await keepHouseholdSettings(() => syncNow({ full: true }))
@@ -157,6 +165,8 @@ export async function signUp(name: string, email: string, password: string) {
   // With email confirmation on, signup returns an unconfirmed user and no session.
   const confirmed = !!(await identity.getUser())
   if (confirmed) {
+    forgetFaceLogin()
+    noteLastUser(user.id)
     setAuth({ user })
     await initKeys(user.id)
   }
@@ -166,9 +176,21 @@ export async function signUp(name: string, email: string, password: string) {
 export async function signIn(email: string, password: string) {
   const user = await identity.login(email, password)
   rememberEmail(email)
+  forgetFaceLogin()
   keepSignedIn()
   setAuth({ user })
   await afterSignIn(user.id)
+}
+
+/** One Face ID tap: logged in and unlocked. Call straight from the tap. */
+export async function signInWithFace() {
+  await loginWithPasskey((login) => {
+    forgetSignIn()
+    keepFaceLogin(login)
+    if (login.user.email) rememberEmail(login.user.email)
+    setAuth({ user: login.user })
+  })
+  await afterSignIn(auth.user!.id)
 }
 
 /** Edits on this device that haven't reached the household yet. */
@@ -186,6 +208,8 @@ export async function signOut(opts: { force?: boolean } = {}): Promise<{ unsaved
     const unsaved = unsavedCount()
     if (unsaved) return { unsaved }
   }
+  if (faceLogin()) await api('/api/family/login-end', {}).catch(() => undefined)
+  forgetFaceLogin()
   forgetSignIn()
   await identity.logout()
   setAuth({ user: null })
@@ -195,7 +219,11 @@ export async function signOut(opts: { force?: boolean } = {}): Promise<{ unsaved
 }
 
 export const requestReset = (email: string) => identity.requestPasswordRecovery(email)
-export const setNewPassword = (password: string) => identity.updateUser({ password })
+export async function setNewPassword(password: string) {
+  await identity.updateUser({ password })
+  // Whoever else is logged in with Face ID has to do it again.
+  await api('/api/family/logins-end', {}).catch(() => undefined)
+}
 
 // ---- API ------------------------------------------------------------------
 
@@ -537,7 +565,7 @@ export async function renameHousehold(memberName: string, householdName?: string
     )
     return
   }
-  if (memberName && memberName !== auth.user?.name) {
+  if (memberName && !faceLogin() && memberName !== auth.user?.name) {
     const user = await identity.updateUser({ data: { full_name: memberName } })
     setAuth({ user })
   }
@@ -554,6 +582,7 @@ export async function removeMember(userId: string) {
 
 export async function deleteAccount() {
   await api('/api/family/delete-account', {})
+  forgetFaceLogin()
   forgetSignIn()
   await identity.logout().catch(() => undefined)
   setAuth({ user: null })
