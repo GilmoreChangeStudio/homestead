@@ -1802,6 +1802,11 @@ textarea.input.mono {
   font-size: 13px;
   text-align: center;
 }
+/* The bar above and Netlify's floating bar below both take room from a full-height screen. */
+.is-test-copy .onboard {
+  min-height: calc(100dvh - 32px - env(safe-area-inset-top));
+  padding-bottom: calc(110px + var(--safe-b));
+}
 .test-copy a {
   color: #fff;
   font-weight: 600;

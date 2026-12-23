@@ -430,25 +430,30 @@ function LetPhoneIn() {
             <button className="btn block ghost" onClick={() => setMode('pair')}>
               Approve from another device
             </button>
-            <div className="foot-links">
-              <button className="textlink" onClick={() => setMode('over')}>
-                {quick ? 'None of these work' : hasCode ? 'I have neither' : 'I don’t have one'}
-              </button>
-              <button className="textlink" onClick={() => void signOut()}>
-                Sign out
-              </button>
-            </div>
+            <LockedOut onClick={() => setMode('over')} />
+            <button className="textlink" onClick={() => void signOut()}>
+              Sign out
+            </button>
           </div>
         </>
       )}
-      {mode === 'pair' && <Pair onBack={() => setMode('choose')} onCode={hasCode ? () => setMode('code') : undefined} />}
-      {mode === 'code' && <EnterCode onBack={() => setMode('choose')} />}
+      {mode === 'pair' && <Pair onBack={() => setMode('choose')} onCode={hasCode ? () => setMode('code') : undefined} onLockedOut={() => setMode('over')} />}
+      {mode === 'code' && <EnterCode onBack={() => setMode('choose')} onLockedOut={() => setMode('over')} />}
       {mode === 'over' && <StartOver onBack={() => setMode('choose')} />}
     </>
   )
 }
 
-function Pair({ onBack, onCode }: { onBack: () => void; onCode?: () => void }) {
+/** The last way out, worded the same on every one of these screens so it can be pointed to. */
+function LockedOut({ onClick }: { onClick: () => void }) {
+  return (
+    <button className="btn block ghost" onClick={onClick}>
+      I can’t get in
+    </button>
+  )
+}
+
+function Pair({ onBack, onCode, onLockedOut }: { onBack: () => void; onCode?: () => void; onLockedOut: () => void }) {
   const [code, setCode] = useState<string | null>(null)
   const [state, setState] = useState<'waiting' | 'failed'>('waiting')
   const abort = useRef<AbortController | null>(null)
@@ -488,11 +493,14 @@ function Pair({ onBack, onCode }: { onBack: () => void; onCode?: () => void }) {
           </p>
         )}
       </div>
+      <div className="foot">
+        <LockedOut onClick={onLockedOut} />
+      </div>
     </>
   )
 }
 
-function EnterCode({ onBack }: { onBack: () => void }) {
+function EnterCode({ onBack, onLockedOut }: { onBack: () => void; onLockedOut: () => void }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -542,6 +550,7 @@ function EnterCode({ onBack }: { onBack: () => void }) {
         >
           {busy ? 'Checking…' : 'Unlock'}
         </button>
+        <LockedOut onClick={onLockedOut} />
       </div>
     </>
   )

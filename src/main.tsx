@@ -22,6 +22,9 @@ if (moveTo) location.replace(moveTo)
 else start()
 
 function start() {
+  // Netlify floats its own bar over the bottom of preview links; leave room for it (see .is-test-copy).
+  document.documentElement.classList.toggle('is-test-copy', isTestCopy())
+
   // Invite links look like /?join=ABCD2345. Remember the code, then tidy the URL.
   const params = new URLSearchParams(location.search)
   const join = params.get('join')
