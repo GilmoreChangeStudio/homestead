@@ -23,6 +23,7 @@ import {
 import { passkeyKeeper, passkeysHere, unlockName } from '../lib/passkey'
 import { useStore } from '../lib/store'
 import { lockHousehold, replaceAccountKey, signOut, syncNow, useAuth } from '../lib/sync'
+import { useNewestOnReturn } from '../lib/refresh'
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
 import { Sheet } from './ui'
@@ -384,6 +385,7 @@ function LetPhoneIn() {
   const quick = !!here && passkeys.length > 0
   const [mode, setMode] = useState<'choose' | 'pair' | 'code' | 'over'>('choose')
   const [busy, setBusy] = useState(false)
+  useNewestOnReturn(mode === 'choose' && !busy)
   const [err, setErr] = useState<string | null>(null)
   return (
     <>
