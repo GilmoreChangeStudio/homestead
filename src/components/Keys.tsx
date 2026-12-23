@@ -26,6 +26,7 @@ import { lockHousehold, replaceAccountKey, signOut, syncNow, useAuth } from '../
 import { useNewestOnReturn } from '../lib/refresh'
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
+import { DeleteAccountButton } from './DeleteAccount'
 import { Sheet } from './ui'
 import { canShareSheet, isNative, isTestCopy, shareSheet } from '../lib/native'
 
@@ -88,6 +89,7 @@ function Failed({ message }: { message?: string }) {
         <button className="textlink" onClick={() => void signOut()}>
           Sign out
         </button>
+        <DeleteAccountButton />
       </div>
     </>
   )
@@ -161,6 +163,7 @@ function SetupPasskey({ onCode }: { onCode: () => void }) {
           <button className="textlink" disabled={busy} onClick={() => void signOut()}>
             Sign out
           </button>
+          <DeleteAccountButton disabled={busy} />
         </div>
       </div>
     </>
@@ -280,6 +283,7 @@ function MakeCode({ onBack }: { onBack?: () => void }) {
         <button className="textlink" onClick={() => void signOut()}>
           Sign out
         </button>
+        <DeleteAccountButton />
       </div>
     </>
   )
@@ -436,6 +440,7 @@ function LetPhoneIn() {
             <button className="textlink" onClick={() => void signOut()}>
               Sign out
             </button>
+            <DeleteAccountButton />
           </div>
         </>
       )}

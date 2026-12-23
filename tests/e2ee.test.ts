@@ -35,7 +35,7 @@ const env = vi.hoisted(() => {
       return { blobs: [...blobs.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }
     },
   }
-  return { blobs, store, gone: new Set<string>(), logoutStatus: 204, logins: [] as string[], user: null as null | { id: string; email: string; name: string } }
+  return { blobs, store, gone: new Set<string>(), logoutStatus: 204, logins: [] as string[], deleted: [] as string[], deleteFails: 0, user: null as null | { id: string; email: string; name: string } }
 })
 
 vi.mock('@netlify/blobs', () => ({ getStore: () => env.store }))
@@ -56,7 +56,10 @@ vi.mock('@netlify/identity', () => ({
   onAuthChange: () => () => undefined,
   updateUser: async () => env.user,
   admin: {
-    deleteUser: async () => undefined,
+    deleteUser: async (id: string) => {
+      if (env.deleteFails) throw Object.assign(new Error('x'), { status: env.deleteFails })
+      env.deleted.push(id)
+    },
     getUser: async (id: string) => {
       if (env.gone.has(id)) throw Object.assign(new Error('x'), { status: 404 })
       return { id, email: `${id}@test` }
@@ -1179,6 +1182,63 @@ describe('logging in with a passkey', () => {
     await alone(next, ({ sync }) => sync.signInWithFace())
     await alone(next, ({ sync }) => sync.deleteAccount())
     expect([...env.blobs.keys()].filter((k) => k.includes('james'))).toEqual([])
+  })
+})
+
+describe('deleting an account', () => {
+  const mine = () => [...env.blobs.keys()].filter((k) => k.includes('james'))
+  const del = (p: Phone) => on(p, ({ sync }) => sync.deleteAccount())
+  beforeEach(() => {
+    env.deleted.length = 0
+    env.deleteFails = 0
+  })
+
+  it('works before joining a household, with or without a key', async () => {
+    const fresh = await phone('james', 'James')
+    await on(fresh, ({ sync }) => sync.signIn('james@test', 'pw'))
+    await del(fresh)
+    expect(env.deleted).toEqual(['james'])
+    const keyed = await phone('james', 'James')
+    await setUp(keyed)
+    expect(mine()).not.toEqual([])
+    await del(keyed)
+    expect(mine()).toEqual([])
+  })
+
+  it('leaves the household to the others, without their email', async () => {
+    seedPlainHousehold()
+    const p = await phone('james', 'James')
+    await on(p, ({ sync }) => sync.signIn('james@test', 'pw'))
+    await del(p)
+    expect(family().members.map((m: { userId: string }) => m.userId)).toEqual(['kelli'])
+    expect(serverText()).not.toContain('james@test')
+    expect(mine()).toEqual([])
+  })
+
+  it('says so and can be tried again when the household can’t be changed', async () => {
+    seedPlainHousehold()
+    const p = await phone('james', 'James')
+    await on(p, ({ sync }) => sync.signIn('james@test', 'pw'))
+    const save = env.store.setJSON
+    env.store.setJSON = (async (key: string, ...rest: unknown[]) =>
+      key.startsWith('families/') ? { modified: false } : (save as (...a: unknown[]) => unknown)(key, ...rest)) as typeof save
+    await expect(del(p)).rejects.toMatchObject({ status: 503 }).finally(() => (env.store.setJSON = save))
+    expect(env.deleted).toEqual([])
+    expect(env.blobs.has('users/james')).toBe(true)
+    await del(p)
+    expect(serverText()).not.toContain('james@test')
+  })
+
+  it('says so when the login can’t be deleted, and finishes if it’s already gone', async () => {
+    const p = await phone('james', 'James')
+    await setUp(p)
+    env.deleteFails = 500
+    await expect(del(p)).rejects.toMatchObject({ status: 503 })
+    expect(env.blobs.has('vault/james')).toBe(true)
+    env.deleteFails = 404
+    await del(p)
+    expect(mine()).toEqual([])
+    env.deleteFails = 0
   })
 })
 
