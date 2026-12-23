@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mealFits } from '../src/lib/meals'
 import { OPEN_FIELDS } from '../src/shared/envelope'
 
 // End-to-end tests for locked households: real app code on several "phones"
@@ -503,6 +504,27 @@ describe('changing keys', () => {
       await sync.joinFamily(invite.code)
     })
   }
+
+  it('a written recipe stays sealed, and the longest one allowed still reaches the other grown-up', async () => {
+    const ana = await household()
+    const invite = await on(ana, ({ sync }) => sync.createInvite('household'))
+    const ben = await phone('ben', 'Ben')
+    await setUp(ben)
+    await joinByLink(ben, invite)
+    const chili = { id: 'm9', updatedAt: 1000, name: 'Chili', ingredients: ['Beans'], recipeText: '' }
+    const text = 'Grandma’s secret. '
+    while (mealFits({ ...chili, recipeText: chili.recipeText + text })) chili.recipeText += text
+    await on(ana, async ({ store, sync }) => {
+      store.store.upsert('meals', chili)
+      await sync.syncNow()
+    })
+    expect(serverText()).not.toContain('secret')
+    expect(serverText()).not.toContain('recipeText')
+    await on(ben, async ({ store, sync }) => {
+      await sync.syncNow()
+      expect(store.store.get().meals.m9.recipeText).toBe(chili.recipeText)
+    })
+  })
 
   it('who a to-do is for stays sealed, and reaches the other grown-up', async () => {
     const ana = await household()

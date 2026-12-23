@@ -117,7 +117,7 @@ describe('recurring', () => {
 // ---- helpers & private items ----
 import { allowedChanges, viewFor } from '../src/shared/access'
 import type { FamilyDoc, Member } from '../src/shared/model'
-import { shoppingFor, nextDays } from '../src/lib/meals'
+import { mealFits, nextDays, plannedMeal, recipeOf, shoppingFor } from '../src/lib/meals'
 
 const parent: Member = { userId: 'p', name: 'Pat', email: 'p@x', joinedAt: 1, role: 'household' }
 const partner: Member = { userId: 'q', name: 'Quinn', email: 'q@x', joinedAt: 2 } // pre-roles member = household
@@ -372,5 +372,28 @@ describe('to-dos for a day of the week', () => {
     expect(repeatLabel({ repeat: 'weekly', due: '2026-12-17' })).toBe('Every Thu')
     expect(repeatLabel({ repeat: 'biweekly', due: '2026-12-17' })).toBe('Every other Thu')
     expect(repeatLabel({ repeat: 'daily', due: '2026-12-17' })).toBe('Every day')
+  })
+})
+
+describe('recipes', () => {
+  const chili = { id: 'c', updatedAt: 1, name: 'Chili', ingredients: ['Beans'] }
+  const day = '2026-12-23'
+
+  it('finds the saved dinner whether it was picked or typed', () => {
+    expect(plannedMeal(day, { [day]: { id: day, updatedAt: 1, mealId: 'c' } }, { c: chili })).toBe(chili)
+    expect(plannedMeal(day, { [day]: { id: day, updatedAt: 1, text: ' chili ' } }, { c: chili })).toBe(chili)
+    expect(plannedMeal(day, { [day]: { id: day, updatedAt: 1, text: 'Leftovers' } }, { c: chili })).toBeUndefined()
+    expect(plannedMeal(day, { [day]: { id: day, updatedAt: 1, text: 'Chili' } }, { c: { ...chili, deleted: true } })).toBeUndefined()
+  })
+
+  it('goes to the website for a link, and stays here for a written recipe', () => {
+    expect(recipeOf({ recipeUrl: 'example.com/chili' })).toEqual({ kind: 'link', url: 'https://example.com/chili' })
+    expect(recipeOf({ recipeUrl: 'https://example.com/', recipeText: 'Brown the beef.' }).kind).toBe('here')
+    expect(recipeOf({ recipeUrl: 'javascript:alert(1)', recipeText: ' ' })).toEqual({ kind: 'none' })
+  })
+
+  it('refuses a recipe too long to be saved locked, counting bytes', () => {
+    expect(mealFits({ ...chili, recipeText: 'a'.repeat(5000) })).toBe(true)
+    expect(mealFits({ ...chili, recipeText: 'é'.repeat(5000) })).toBe(false)
   })
 })

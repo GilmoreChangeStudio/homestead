@@ -43,6 +43,7 @@ export interface Meal extends Base {
   ingredients: string[]
   favorite?: boolean
   recipeUrl?: string // a link to the recipe (Pinterest, a blog, anywhere)
+  recipeText?: string // the recipe itself, typed or pasted in
 }
 
 /** One planned dinner. `id` is the date (YYYY-MM-DD). */

@@ -38,9 +38,8 @@ export function shoppingFor(
   )
   const lines = new Map<string, ShoppingLine>()
   for (const d of dates) {
-    const p = plan[d]
-    const meal = p && !p.deleted && p.mealId ? meals[p.mealId] : undefined
-    if (!meal || meal.deleted) continue
+    const meal = plannedMeal(d, plan, meals)
+    if (!meal) continue
     for (const raw of meal.ingredients) {
       const name = raw.trim()
       if (!name) continue
@@ -60,6 +59,39 @@ export const parseIngredients = (text: string) =>
     .filter(Boolean)
     .slice(0, 40)
 
+/** The saved dinner with this name, whatever the capitals or spacing. */
+export function mealNamed(name: string, meals: Record<string, Meal>): Meal | undefined {
+  const key = name.trim().toLowerCase()
+  return key ? Object.values(meals).find((m) => !m.deleted && m.name.trim().toLowerCase() === key) : undefined
+}
+
+/** The saved dinner planned for a date: picked from the list, or typed in with the same name. */
+export function plannedMeal(date: string, plan: Record<string, PlanDay>, meals: Record<string, Meal>): Meal | undefined {
+  const p = plan[date]
+  if (!p || p.deleted) return undefined
+  const picked = p.mealId ? meals[p.mealId] : undefined
+  if (picked && !picked.deleted) return picked
+  return p.text ? mealNamed(p.text, meals) : undefined
+}
+
+/**
+ * Where a dinner's recipe is: "link" goes straight to the website, "here" is
+ * written in the app (it may have a link as well), "none" hasn't been added.
+ */
+export function recipeOf(meal: Pick<Meal, 'recipeUrl' | 'recipeText'>): { kind: 'link' | 'here' | 'none'; url?: string } {
+  const url = safeUrl(meal.recipeUrl)
+  if (meal.recipeText?.trim()) return { kind: 'here', url }
+  return url ? { kind: 'link', url } : { kind: 'none' }
+}
+
+/**
+ * The server drops any item over its size limit (about 8,000 characters, or
+ * 9,000 bytes once locked), so a dinner with a long recipe has to stay under
+ * both. Counted in bytes, because accents and emoji take more than one.
+ */
+export const MEAL_MAX_BYTES = 7500
+export const mealFits = (meal: Partial<Meal>) => new TextEncoder().encode(JSON.stringify(meal)).length <= MEAL_MAX_BYTES
+
 /** What's planned for a date, as a display label. */
 export function dinnerLabel(
   date: string,
@@ -68,8 +100,8 @@ export function dinnerLabel(
 ): { emoji: string; name: string; recipeUrl?: string; cook?: string } | null {
   const p = plan[date]
   if (!p || p.deleted) return null
-  const meal = p.mealId ? meals[p.mealId] : undefined
-  if (meal && !meal.deleted) return { emoji: meal.emoji || '🍽️', name: meal.name, recipeUrl: safeUrl(meal.recipeUrl), cook: p.cook }
+  const meal = plannedMeal(date, plan, meals)
+  if (meal) return { emoji: meal.emoji || '🍽️', name: meal.name, recipeUrl: safeUrl(meal.recipeUrl), cook: p.cook }
   if (p.text) return { emoji: '🍽️', name: p.text, cook: p.cook }
   return null
 }

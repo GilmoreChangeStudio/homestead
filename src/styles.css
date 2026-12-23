@@ -2838,3 +2838,67 @@ textarea.input.qa-input {
   color: var(--link);
   cursor: pointer;
 }
+
+/* Recipes: a dinner's name opens its recipe, with Change or Edit beside it. */
+.day-main,
+.recipe-main {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.day-main {
+  display: grid;
+  gap: 3px;
+}
+.recipe-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.day-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.day-row .day-sub .cook-tag {
+  margin-left: 0;
+}
+.recipe-hint {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--link);
+}
+.recipe-hint.add {
+  color: var(--muted);
+}
+.row-action {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0 0 10px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.recipe-buy {
+  margin: 4px 0 18px;
+}
+.recipe-text {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.day-main .what {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
