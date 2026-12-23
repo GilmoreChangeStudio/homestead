@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli'
 
 // The iPhone and Android apps. Their screens are this same web app, bundled
 // inside the download (not loaded from the website), talking to the same
-// Netlify server as myhomestead.netlify.app.
+// Netlify server as gethomestead.app.
 const config: CapacitorConfig = {
   appId: 'com.gilmorechangestudio.homestead',
   appName: 'Homestead',

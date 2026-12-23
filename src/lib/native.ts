@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core'
+import { HOME, OLD_HOME } from './address'
 
 /**
  * Running inside the iPhone or Android app (Capacitor), not a browser.
@@ -10,7 +11,7 @@ import { Capacitor } from '@capacitor/core'
 export const isNative = () => Capacitor.isNativePlatform()
 
 /** Where the server is. The apps use the live site unless a build says otherwise. */
-export const SERVER = (import.meta.env.VITE_SERVER_ORIGIN as string | undefined)?.replace(/\/$/, '') || 'https://myhomestead.netlify.app'
+export const SERVER = (import.meta.env.VITE_SERVER_ORIGIN as string | undefined)?.replace(/\/$/, '') || HOME
 
 /** The address to call for a server path such as /api/sync. Same-site in a browser, the full address in the app. */
 export const serverUrl = (path: string) => (isNative() ? SERVER + path : path)
@@ -67,13 +68,13 @@ export function installCookieJar() {
 
 /**
  * Links that open the app (an invite, a password reset) arrive as
- * https://myhomestead.netlify.app/?join=…#k=… . Load the same path inside the
+ * https://gethomestead.app/?join=…#k=… (or the old address). Load the same path inside the
  * app so the normal start-up code handles them, exactly as on the web.
  */
 export function inAppPath(url: string): string | null {
   try {
     const u = new URL(url)
-    if (u.origin !== new URL(SERVER).origin) return null
+    if (![new URL(SERVER).origin, HOME, OLD_HOME].includes(u.origin)) return null
     return u.pathname + u.search + u.hash
   } catch {
     return null
@@ -106,7 +107,7 @@ export function setUpNative() {
 }
 
 /** The site's public address, for links other people open (invites). Never the app's own address. */
-export const siteOrigin = () => (isNative() ? SERVER : location.origin)
+export const siteOrigin = () => (isNative() ? SERVER : location.origin === OLD_HOME ? HOME : location.origin)
 
 /** Can this device show its share sheet? The apps always can. */
 export const canShareSheet = () => isNative() || typeof navigator.share === 'function'
