@@ -510,17 +510,25 @@ async function handle(req: Request, context: Context): Promise<Response> {
 
     case 'delete-account': {
       // Remove this person from their household (and the household itself if
-      // they were the last member), then delete the login.
+      // no grown-up is left in it), then the login, then the rest. Any step
+      // that fails stops here with the later ones untouched, so they can try
+      // again: nobody is told they're gone while their details are still here.
       if (link) {
-        const family = await mutateFamily(link.familyId, (doc) => dropMember(doc, user.id)).catch(() => null)
+        const family = await mutateFamily(link.familyId, (doc) => dropMember(doc, user.id)).catch(() => undefined)
+        if (family === undefined) return fail('We couldn’t delete your account just now. Please try again.', 503)
         if (family && orphaned(family)) await closeFamily(family)
         await db().delete(`users/${user.id}`)
       }
+      try {
+        await admin.deleteUser(user.id)
+      } catch (e) {
+        // Already gone from an earlier try: carry on and clear the rest.
+        if ((e as { status?: number }).status !== 404) return fail('We couldn’t delete your account just now. Please try again.', 503)
+      }
       await db().delete(pushKey(user.id))
-      await db().delete(`vault/${user.id}`)
       await db().delete(`pair/${user.id}`)
+      await db().delete(`vault/${user.id}`)
       await endFaceLogins(user.id)
-      await admin.deleteUser(user.id)
       return json({ deleted: true })
     }
 

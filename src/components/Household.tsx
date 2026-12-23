@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { live, store, uid, useStore } from '../lib/store'
 import {
   createFamily,
-  deleteAccount,
   createInvite,
   joinFamily,
   leaveFamily,
@@ -26,6 +25,7 @@ import { HELPER_SECTIONS, type HelperSection, type Member, type Role } from '../
 import type { Kid } from '../shared/model'
 import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
 import { PrivacySheet } from './Privacy'
+import { DeleteAccountButton } from './DeleteAccount'
 import { NotificationsCard } from './Notify'
 import { scheduleOf } from '../lib/day'
 import { setLook, useLook, type Look } from '../lib/night'
@@ -322,7 +322,10 @@ function SetupHousehold() {
         </button>
       </div>
       {err && <p className="error">{err}</p>}
-      <SignOutButton />
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <SignOutButton />
+        <DeleteAccountButton disabled={busy} />
+      </div>
     </section>
   )
 }
@@ -369,7 +372,6 @@ function Members() {
   const [managing, setManaging] = useState<Member | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [confirmLeave, setConfirmLeave] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [lostPhone, setLostPhone] = useState(false)
 
@@ -432,9 +434,7 @@ function Members() {
         </button>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <button className="textlink" style={{ color: 'var(--muted)', paddingLeft: 0, fontSize: 14 }} onClick={() => setConfirmDelete(true)}>
-          Delete my account
-        </button>
+        <DeleteAccountButton />
         {family.encrypted && (
           <button className="textlink" style={{ color: 'var(--muted)', fontSize: 14 }} onClick={() => setLostPhone(true)}>
             Lost a phone?
@@ -450,7 +450,6 @@ function Members() {
       {inviting && <InviteSheet onClose={() => setInviting(false)} />}
       {renaming && <RenameSheet onClose={() => setRenaming(false)} />}
       {managing && <MemberSheet member={managing} onClose={() => setManaging(null)} />}
-      {confirmDelete && <DeleteAccountSheet onClose={() => setConfirmDelete(false)} />}
       {confirmLeave && (
         <Sheet title="Leave this household?" onClose={() => setConfirmLeave(false)}>
           <p>The lists stay with everyone else in the household, and this phone starts fresh.</p>
@@ -668,36 +667,6 @@ function MemberSheet({ member, onClose }: { member: Member; onClose: () => void 
           </button>
         </div>
       )}
-    </Sheet>
-  )
-}
-
-function DeleteAccountSheet({ onClose }: { onClose: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  return (
-    <Sheet title="Delete your account?" onClose={onClose}>
-      <p>
-        This removes your login and takes you out of your household. If you’re the last person in it, the household’s lists are
-        deleted too. It can’t be undone.
-      </p>
-      {err && <p className="error">{err}</p>}
-      <button
-        className="btn block"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true)
-          try {
-            await deleteAccount()
-            onClose()
-          } catch (e) {
-            setErr((e as Error).message)
-            setBusy(false)
-          }
-        }}
-      >
-        Delete my account
-      </button>
     </Sheet>
   )
 }
