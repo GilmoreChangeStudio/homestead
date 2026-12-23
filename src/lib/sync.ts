@@ -1,10 +1,11 @@
 import * as identity from '@netlify/identity'
-import { faceLogin, forgetFaceLogin, forgetSignIn, keepFaceLogin, keepSignedIn, rememberEmail, restoreSignIn } from './session'
+import { faceLogin, forgetFaceLogin, forgetSignIn, keepFaceLogin, keepSignedIn, loginToken, rememberEmail, restoreSignIn } from './session'
 import { useSyncExternalStore } from 'react'
 import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
 import type { KeyView, Wrap } from '../shared/envelope'
 import { store, uid, useStore, type FamilyMeta } from './store'
 import { api } from './api'
+import { serverUrl } from './native'
 import { b64url, fromUtf8, newSecret, openName, openWith, ringSubset, sealName, sealWith, unb64, unb64url, utf8, type Ring } from './crypto'
 import {
   createAccountKey,
@@ -220,11 +221,21 @@ export async function signOut(opts: { force?: boolean } = {}): Promise<{ unsaved
 }
 
 export const requestReset = (email: string) => identity.requestPasswordRecovery(email)
-export async function setNewPassword(password: string) {
-  await identity.updateUser({ password })
+/**
+ * Save a new password and log every other device out. Identity keeps old logins
+ * going after a password change, so end them all and log this device in again.
+ * `othersOut` is false when that part didn't go through; the password is saved either way.
+ */
+export async function setNewPassword(password: string): Promise<{ othersOut: boolean }> {
+  const { email } = await identity.updateUser({ password })
   // Whoever else is logged in with Face ID has to do it again.
   await api('/api/family/logins-end', {}).catch(() => undefined)
   await resumeFaceLogin()
+  const token = loginToken()
+  const ended = await fetch(serverUrl('/.netlify/identity/logout'), { method: 'POST', headers: { authorization: `Bearer ${token}` } }).then((r) => r.ok, () => false)
+  // This device's own login was ended with the rest. If this fails, it lasts up to an hour, then asks for the new password.
+  if (ended && email) await identity.login(email, password).then(keepSignedIn, () => undefined)
+  return { othersOut: ended }
 }
 
 // ---- API ------------------------------------------------------------------

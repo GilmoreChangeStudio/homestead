@@ -24,7 +24,7 @@ function NewPasswordScreen() {
   const [pw, setPw] = useState('')
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<false | 'all' | 'here'>(false)
   const [err, setErr] = useState<string | null>(null)
 
   if (done)
@@ -35,7 +35,11 @@ function NewPasswordScreen() {
             ✅
           </div>
           <h1>Password saved.</h1>
-          <p className="lead">You’re logged in. Use this new password from now on, on any phone.</p>
+          <p className="lead">You’re logged in here.{' '}
+            {done === 'all'
+              ? 'Your other devices are being logged out, which can take up to an hour. Log in there with the new password.'
+              : 'We couldn’t log out your other devices just now. If someone else may be using your account, reset your password again.'}
+          </p>
           {!installed() && (
             <p className="reset-tip">
               Use The Homestead from your home screen? Open it there and log in with your new password. Anything you added
@@ -60,8 +64,7 @@ function NewPasswordScreen() {
           setBusy(true)
           setErr(null)
           try {
-            await setNewPassword(pw)
-            setDone(true)
+            setDone((await setNewPassword(pw)).othersOut ? 'all' : 'here')
           } catch (e) {
             setErr((e as Error).message || 'That didn’t save. Try again.')
           } finally {

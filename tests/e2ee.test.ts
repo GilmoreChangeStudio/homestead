@@ -35,7 +35,7 @@ const env = vi.hoisted(() => {
       return { blobs: [...blobs.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }
     },
   }
-  return { blobs, store, gone: new Set<string>(), user: null as null | { id: string; email: string; name: string } }
+  return { blobs, store, gone: new Set<string>(), logoutStatus: 204, logins: [] as string[], user: null as null | { id: string; email: string; name: string } }
 })
 
 vi.mock('@netlify/blobs', () => ({ getStore: () => env.store }))
@@ -48,7 +48,7 @@ vi.mock('web-push', () => ({
 }))
 vi.mock('@netlify/identity', () => ({
   getUser: async () => env.user,
-  login: async () => env.user,
+  login: async (_email: string, password: string) => (env.logins.push(password), env.user),
   logout: async () => undefined,
   refreshSession: async () => null,
   handleAuthCallback: async () => null,
@@ -102,6 +102,7 @@ function activate(p: Phone) {
 
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const path = String(input)
+  if (path === '/.netlify/identity/logout') return new Response(null, { status: env.logoutStatus })
   const m = path.match(/^\/api\/family\/([\w-]+)$/)
   const headers = new Headers(init?.headers)
   if (active?.oldClient) headers.delete('x-homestead-client')
@@ -1136,6 +1137,17 @@ describe('logging in with a passkey', () => {
       expect(await keys.restoreWithPasskey()).toBe(true)
     })
     await vi.waitFor(() => expect(vault().loginPaused).toBeUndefined())
+  })
+
+  it('a new password ends every other login and logs this device in again, or says it couldn’t', async () => {
+    const p = await household(new PasskeyAccount())
+    env.logins.length = 0
+    expect(await on(p, ({ sync }) => sync.setNewPassword('new password'))).toEqual({ othersOut: true })
+    expect(env.logins).toEqual(['new password'])
+    env.logoutStatus = 500
+    expect(await on(p, ({ sync }) => sync.setNewPassword('newer password'))).toEqual({ othersOut: false })
+    env.logoutStatus = 204
+    expect(env.logins).toEqual(['new password'])
   })
 
   it('ends when the account is gone, after 90 days unused, and for a token that’s a letter off', async () => {
