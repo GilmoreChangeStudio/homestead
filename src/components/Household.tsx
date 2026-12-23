@@ -117,7 +117,7 @@ export function Household({ focus }: { focus?: string }) {
           🔒 What we keep and why
         </button>
         <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
-          Weather by Open-Meteo.com
+          Weather by Open-Meteo.com. Alerts by the National Weather Service (US only).
         </p>
       </div>
       {privacy && <PrivacySheet onClose={() => setPrivacy(false)} />}

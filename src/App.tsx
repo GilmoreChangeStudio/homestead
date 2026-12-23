@@ -15,6 +15,8 @@ import { useAccess } from './lib/access'
 import { usePullToRefresh } from './lib/refresh'
 import { initKeys, useKeys } from './lib/keys'
 import { useNightMode } from './lib/night'
+import { useAlerts } from './lib/alerts'
+import { AlertBar, AlertPopup } from './components/WeatherAlerts'
 import { KeysGate, PairApproveSheet, ShareKeysSheet } from './components/Keys'
 
 type Tab = 'today' | 'lists' | 'plan' | 'notes' | 'home'
@@ -27,6 +29,9 @@ export default function App() {
   const access = useAccess()
   const pull = usePullToRefresh()
   useNightMode(useStore((s) => s.settings.schedule))
+  const place = useStore((s) => s.settings.place)
+  const { alerts, fresh, markSeen } = useAlerts(place)
+  const [alertsOpen, setAlertsOpen] = useState(false)
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<string | undefined>()
   // Home-screen shortcuts open the app at /?add=grocery (or todo, note).
@@ -97,7 +102,7 @@ export default function App() {
         {pull.busy && <span className="sr-only">Refreshing</span>}
       </div>
       <div key={`${tab}:${sub ?? ''}`} style={pull.pull ? { transform: `translateY(${pull.pull * 0.6}px)` } : undefined}>
-        {tab === 'today' && <Today go={go} />}
+        {tab === 'today' && <Today go={go} alertBar={<AlertBar alerts={alerts} timeZone={place?.timezone} onOpen={() => setAlertsOpen(true)} />} />}
         {tab === 'lists' && <Lists initial={sub} go={go} />}
         {tab === 'plan' && <Plan go={go} />}
         {tab === 'notes' && <Notes go={go} />}
@@ -120,6 +125,16 @@ export default function App() {
       <PairApproveSheet />
       <ShareKeysSheet />
       {adding && <QuickAdd initial={adding === 'menu' ? undefined : adding} onClose={() => setAdding(null)} />}
+      <AlertPopup
+        alerts={alerts}
+        fresh={fresh}
+        timeZone={place?.timezone}
+        open={alertsOpen}
+        onClose={(shown) => {
+          markSeen(shown)
+          setAlertsOpen(false)
+        }}
+      />
     </div>
   )
 }
