@@ -1765,7 +1765,7 @@ textarea.input.mono {
   padding: 3px 9px;
   white-space: nowrap;
 }
-.who-tag.me {
+.who-tag.mine {
   color: var(--terracotta);
   background: color-mix(in srgb, var(--terracotta) 12%, transparent);
 }

@@ -5,7 +5,7 @@ export function AssigneeTag({ id }: { id?: string }) {
   const who = useAssignee(id)
   if (!who) return null
   return (
-    <span className={`who-tag${who.me ? ' me' : ''}`} style={who.color ? { ['--kid' as string]: who.color } : undefined}>
+    <span className={`who-tag${who.me ? ' mine' : ''}`} style={who.color ? { ['--kid' as string]: who.color } : undefined}>
       {who.color ? <i className="who-dot" aria-hidden /> : '👤 '}
       {who.me ? 'You' : who.name}
     </span>
