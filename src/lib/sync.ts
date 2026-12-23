@@ -10,6 +10,7 @@ import {
   createAccountKey,
   forgetKeys,
   initKeys,
+  type NewPasskey,
   keysReady,
   keysState,
   locksFor,
@@ -468,17 +469,17 @@ async function openInviteBox(box: string, secret: string, familyId: string): Pro
 }
 
 /**
- * "I lost a phone": a new account key (and recovery code), so the lost phone
+ * "I lost a phone": a new account key (with a new passkey or recovery code), so the lost phone
  * can't open anything new. My household keys move to the new account key, my
  * "Just me" items get sealed again, and the household swaps in new keys.
  */
-export async function replaceAccountKey() {
+export async function replaceAccountKey(passkey?: NewPasskey) {
   const fam = store.get().family
   const ring = fam?.encrypted ? await ringFor(fam.id, fam.keys) : null
   const s = store.get()
   for (const c of COLLECTIONS)
     for (const item of Object.values(s[c] as Record<string, Base>)) if (item.ownerOnly === auth.user?.id) store.reseal(c, { ...item, updatedAt: item.updatedAt + 1 })
-  await createAccountKey(true)
+  await createAccountKey(true, passkey)
   const me = fam?.members.find((m) => m.userId === auth.user?.id)
   if (fam && ring && me) {
     const mine = { ...me, ...ownAccountKey() }

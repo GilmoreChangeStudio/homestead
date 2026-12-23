@@ -1,27 +1,47 @@
-import { useEffect, useRef, useState } from 'react'
-import { formatRecovery, isRecoveryComplete, normalizeRecovery } from '../lib/crypto'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { formatRecovery, isRecoveryComplete, newRecoveryCode, normalizeRecovery } from '../lib/crypto'
 import {
+  addPasskey,
   approvePairing,
   codeForAsk,
   confirmCodeSaved,
   createAccountKey,
   denyPairing,
   dismissShare,
+  endOffer,
   initKeys,
+  newPasskey,
+  removePasskey,
   restoreWithCode,
+  restoreWithPasskey,
+  saveNewCode,
   shareWith,
   startPairing,
   useKeys,
+  type NewPasskey,
 } from '../lib/keys'
+import { passkeyKeeper, passkeysHere, unlockName } from '../lib/passkey'
 import { useStore } from '../lib/store'
-import { lockHousehold, replaceAccountKey, signOut, syncNow } from '../lib/sync'
+import { lockHousehold, replaceAccountKey, signOut, syncNow, useAuth } from '../lib/sync'
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
 import { Sheet } from './ui'
-import { canShareSheet, isNative, shareSheet } from '../lib/native'
+import { canShareSheet, isNative, isTestCopy, shareSheet } from '../lib/native'
 
-// Screens for end-to-end encryption, in plain words: making the recovery code,
-// letting a new phone in, sharing keys with family, and locking a household.
+// Screens for end-to-end encryption, in plain words: turning on Face ID (or
+// what this device calls it), the recovery code as a spare, letting a new phone in, sharing keys with family, and locking a household.
+
+/** Whether this device can unlock with Face ID or similar. Undefined while finding out. */
+function usePasskeysHere() {
+  const [here, setHere] = useState<boolean>()
+  useEffect(() => {
+    void passkeysHere().then(setHere)
+  }, [])
+  return here
+}
+
+/** The name Apple or Google shows next to the saved passkey. */
+const usePasskeyLabel = () => useAuth().user?.email || 'My account'
 
 /** Full screen, shown after sign-in until this phone has its keys. */
 export function KeysGate() {
@@ -30,8 +50,9 @@ export function KeysGate() {
     <main className="onboard keys">
       {k.status === 'loading' && <Busy text="Unlocking…" />}
       {k.status === 'error' && <Failed message={k.error} />}
-      {k.status === 'setup' && <MakeCode />}
+      {k.status === 'setup' && <Setup />}
       {k.status === 'confirm' && k.code && <ConfirmCode code={k.code} />}
+      {k.status === 'offer' && <OfferPasskey />}
       {k.status === 'phone' && <LetPhoneIn />}
     </main>
   )
@@ -71,7 +92,129 @@ function Failed({ message }: { message?: string }) {
   )
 }
 
-function MakeCode() {
+function Setup() {
+  const here = usePasskeysHere()
+  const [code, setCode] = useState(false)
+  if (here === undefined) return <Busy text="Getting ready…" />
+  return here && !code ? <SetupPasskey onCode={() => setCode(true)} /> : <MakeCode onBack={here ? () => setCode(false) : undefined} />
+}
+
+/** One tap: the passkey and the account key are made together. */
+function SetupPasskey({ onCode }: { onCode: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const label = usePasskeyLabel()
+  const name = unlockName()
+  return (
+    <>
+      <div className="grow">
+        <div className="welcome-art" aria-hidden>
+          🔐
+        </div>
+        <h1>Only your household can read it.</h1>
+        <p className="lead">Your lists, notes and kids’ details are locked on this device before they’re sent. Not even The Homestead can open them. Use {name} as your key.</p>
+        <ul className="promises">
+          <li>
+            <span aria-hidden>✨</span>
+            <span>
+              <b>Nothing to write down.</b> Your key is saved in your {passkeyKeeper()}, so it’s there on your next phone too.
+            </span>
+          </li>
+          <li>
+            <span aria-hidden>👪</span>
+            <span>
+              <b>Your household can let you back in</b> to your shared lists.
+            </span>
+          </li>
+          <li>
+            <span aria-hidden>⚠️</span>
+            <span>
+              <b>We can’t reset it for you.</b> If you lose that key and every device, and nobody else is in your household, your lists are gone. You can save a recovery code as a spare any time.
+            </span>
+          </li>
+        </ul>
+      </div>
+      <div className="foot">
+        {err && <p className="error">{err}</p>}
+        <button
+          className="btn block"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setErr(null)
+            try {
+              await createAccountKey(false, await newPasskey(label))
+              void syncNow({ full: true })
+            } catch (e) {
+              setErr((e as Error).message)
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? 'Setting up…' : `Use ${name}`}
+        </button>
+        <div className="foot-links">
+          <button className="textlink" disabled={busy} onClick={onCode}>
+            Use a recovery code instead
+          </button>
+          <button className="textlink" disabled={busy} onClick={() => void signOut()}>
+            Sign out
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
+
+/** Just let in the slow way: offer the quick way for next time. */
+function OfferPasskey() {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const label = usePasskeyLabel()
+  const name = unlockName()
+  const done = () => {
+    endOffer()
+    void syncNow({ full: true })
+  }
+  return (
+    <>
+      <div className="grow">
+        <div className="welcome-art" aria-hidden>
+          ✅
+        </div>
+        <h1>You’re in.</h1>
+        <p className="lead">
+          Use {name} next time, and skip all that? Your key is saved in your {passkeyKeeper()}. 
+        </p>
+      </div>
+      <div className="foot">
+        {err && <p className="error">{err}</p>}
+        <button
+          className="btn block"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setErr(null)
+            try {
+              await addPasskey(label)
+              done()
+            } catch (e) {
+              setErr((e as Error).message)
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? 'Setting up…' : `Use ${name}`}
+        </button>
+        <button className="textlink" disabled={busy} onClick={done}>
+          Not now
+        </button>
+      </div>
+    </>
+  )
+}
+
+function MakeCode({ onBack }: { onBack?: () => void }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   return (
@@ -121,6 +264,11 @@ function MakeCode() {
         >
           {busy ? 'Making your keys…' : 'Make my recovery code'}
         </button>
+        {onBack && (
+          <button className="textlink" onClick={onBack}>
+            Use {unlockName()} instead
+          </button>
+        )}
         <button className="textlink" onClick={() => void signOut()}>
           Sign out
         </button>
@@ -130,6 +278,22 @@ function MakeCode() {
 }
 
 function ConfirmCode({ code }: { code: string }) {
+  return (
+    <SaveCode
+      code={code}
+      title={<h1>Your recovery code</h1>}
+      onSaved={async () => {
+        await confirmCodeSaved()
+        void syncNow({ full: true })
+      }}
+    />
+  )
+}
+
+/** Show a code, offer ways to keep it, and check it was kept. */
+function SaveCode({ code, title, onSaved }: { code: string; title?: ReactNode; onSaved: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
   const [copied, setCopied] = useState(false)
   const last = normalizeRecovery(code).slice(-4)
@@ -140,7 +304,7 @@ function ConfirmCode({ code }: { code: string }) {
   return (
     <>
       <div className="grow">
-        <h1>Your recovery code</h1>
+        {title}
         <p className="lead">Save it now. You’ll need it if you sign in somewhere new and none of your other devices are handy.</p>
         <div className="code recovery" aria-label="Recovery code">
           {code.split('-').map((g, i) => (
@@ -185,15 +349,22 @@ function ConfirmCode({ code }: { code: string }) {
         </div>
       </div>
       <div className="foot">
+        {err && <p className="error">{err}</p>}
         <button
           className="btn block"
-          disabled={!ok}
+          disabled={!ok || busy}
           onClick={async () => {
-            await confirmCodeSaved()
-            void syncNow({ full: true })
+            setBusy(true)
+            setErr(null)
+            try {
+              await onSaved()
+            } catch (e) {
+              setErr((e as Error).message)
+              setBusy(false)
+            }
           }}
         >
-          I’ve saved it
+          {busy ? 'Saving…' : 'I’ve saved it'}
         </button>
       </div>
     </>
@@ -201,7 +372,12 @@ function ConfirmCode({ code }: { code: string }) {
 }
 
 function LetPhoneIn() {
+  const { passkeys, hasCode } = useKeys()
+  const here = usePasskeysHere()
+  const quick = !!here && passkeys.length > 0
   const [mode, setMode] = useState<'choose' | 'pair' | 'code' | 'over'>('choose')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
   return (
     <>
       {mode === 'choose' && (
@@ -212,20 +388,44 @@ function LetPhoneIn() {
             </div>
             <h1>Let this device in</h1>
             <p className="lead">
-              Your household’s lists are locked, so this {isNative() ? 'app' : 'device'} needs your key. Type your recovery code, or approve it from
-              anywhere you’re already signed in{isNative() ? ', like your computer or The Homestead in Safari on this phone' : ''}.
+              Your household’s lists are locked, so this {isNative() ? 'app' : 'device'} needs your key.{' '}
+              {quick
+                ? `Use ${unlockName()} to open them.`
+                : `${hasCode ? 'Type your recovery code, or approve' : 'Approve'} it from anywhere you’re already signed in${isNative() ? ', like your computer or The Homestead in Safari on this phone' : ''}.`}
             </p>
           </div>
           <div className="foot">
-            <button className="btn block" onClick={() => setMode('code')}>
-              Use my recovery code
-            </button>
+            {err && <p className="error">{err}</p>}
+            {quick && (
+              <button
+                className="btn block"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  setErr(null)
+                  try {
+                    if (await restoreWithPasskey()) return void syncNow({ full: true })
+                    setErr('That one doesn’t open this account any more. Use another way below.')
+                  } catch (e) {
+                    setErr((e as Error).message)
+                  }
+                  setBusy(false)
+                }}
+              >
+                {busy ? 'Unlocking…' : `Use ${unlockName()}`}
+              </button>
+            )}
+            {hasCode && (
+              <button className={`btn block${quick ? ' ghost' : ''}`} onClick={() => setMode('code')}>
+                Use my recovery code
+              </button>
+            )}
             <button className="btn block ghost" onClick={() => setMode('pair')}>
               Approve from another device
             </button>
             <div className="foot-links">
               <button className="textlink" onClick={() => setMode('over')}>
-                I have neither
+                {quick ? 'None of these work' : hasCode ? 'I have neither' : 'I don’t have one'}
               </button>
               <button className="textlink" onClick={() => void signOut()}>
                 Sign out
@@ -234,14 +434,14 @@ function LetPhoneIn() {
           </div>
         </>
       )}
-      {mode === 'pair' && <Pair onBack={() => setMode('choose')} onCode={() => setMode('code')} />}
+      {mode === 'pair' && <Pair onBack={() => setMode('choose')} onCode={hasCode ? () => setMode('code') : undefined} />}
       {mode === 'code' && <EnterCode onBack={() => setMode('choose')} />}
       {mode === 'over' && <StartOver onBack={() => setMode('choose')} />}
     </>
   )
 }
 
-function Pair({ onBack, onCode }: { onBack: () => void; onCode: () => void }) {
+function Pair({ onBack, onCode }: { onBack: () => void; onCode?: () => void }) {
   const [code, setCode] = useState<string | null>(null)
   const [state, setState] = useState<'waiting' | 'failed'>('waiting')
   const abort = useRef<AbortController | null>(null)
@@ -273,11 +473,13 @@ function Pair({ onBack, onCode }: { onBack: () => void; onCode: () => void }) {
           {code ? `${code.slice(0, 3)} ${code.slice(3)}` : '··· ···'}
         </div>
         {state === 'waiting' ? <p className="muted center">Waiting for your other device…</p> : <p className="error center">That request ran out of time. Go back and try again.</p>}
-        <p className="center">
-          <button className="textlink" onClick={onCode}>
-            Use my recovery code instead
-          </button>
-        </p>
+        {onCode && (
+          <p className="center">
+            <button className="textlink" onClick={onCode}>
+              Use my recovery code instead
+            </button>
+          </p>
+        )}
       </div>
     </>
   )
@@ -319,7 +521,12 @@ function EnterCode({ onBack }: { onBack: () => void }) {
             setErr(null)
             try {
               if (await restoreWithCode(code)) void syncNow({ full: true })
-              else setErr('That code doesn’t match this account. Check it and try again.')
+              else
+                setErr(
+                  isTestCopy()
+                    ? 'That code doesn’t match. This is a test copy with its own accounts, so the code from the real app won’t work here.'
+                    : 'That code doesn’t match this account. Check it and try again. If you’ve made a newer code, only the newest one works.',
+                )
             } catch (e) {
               setErr((e as Error).message)
             }
@@ -344,7 +551,7 @@ function StartOver({ onBack }: { onBack: () => void }) {
           ‹ Back
         </button>
         <h1>Start over with a new key</h1>
-        <p className="lead">Nobody, including us, can open your old key without a phone or the code. Here’s what starting over means:</p>
+        <p className="lead">Nobody, including us, can open your old key for you. Here’s what starting over means:</p>
         <ul className="promises">
           <li>
             <span aria-hidden>👪</span>
@@ -366,23 +573,138 @@ function StartOver({ onBack }: { onBack: () => void }) {
         {err && <p className="error">{err}</p>}
       </div>
       <div className="foot">
-        <button
-          className="btn block"
+        <NewKeyButtons
           disabled={!sure || busy}
-          onClick={async () => {
+          verb="Start over"
+          onPick={async (passkey) => {
             setBusy(true)
+            setErr(null)
             try {
-              await createAccountKey(true)
+              await createAccountKey(true, await passkey?.())
+              if (passkey) void syncNow({ full: true })
             } catch (e) {
               setErr((e as Error).message)
               setBusy(false)
             }
           }}
-        >
-          Start over
-        </button>
+        />
       </div>
     </>
+  )
+}
+
+/** A new account key needs a new way back in: Face ID where this device can, or a code. */
+function NewKeyButtons({ verb, disabled, onPick }: { verb: string; disabled: boolean; onPick: (passkey?: () => Promise<NewPasskey>) => void }) {
+  const here = usePasskeysHere()
+  const label = usePasskeyLabel()
+  return (
+    <>
+      {here && (
+        <button className="btn block" disabled={disabled} onClick={() => onPick(() => newPasskey(label))}>
+          {verb} with {unlockName()}
+        </button>
+      )}
+      <button className={`btn block${here ? ' ghost' : ''}`} style={here ? { marginTop: 8 } : undefined} disabled={disabled || here === undefined} onClick={() => onPick()}>
+        {verb} with a recovery code
+      </button>
+    </>
+  )
+}
+
+/** On the Household tab: the ways back into this account. */
+export function WaysBackCard() {
+  const k = useKeys()
+  const here = usePasskeysHere()
+  const label = usePasskeyLabel()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [code, setCode] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<string | null>(null)
+  if (k.status !== 'ready') return null
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    setErr(null)
+    try {
+      await fn()
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+    setBusy(false)
+  }
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>Getting back in</h2>
+      </div>
+      <p className="muted" style={{ margin: '0 0 6px', fontSize: 14 }}>
+        For a new phone, or after signing out. We can’t reset these for you, so it’s worth having two.
+      </p>
+      {k.passkeys.map((p) => (
+        <div className="toggle" key={p.id}>
+          <span>
+            Quick unlock
+            <span className="sub">
+              Added {new Date(p.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+              {p.synced ? '' : ' · that device only'}
+            </span>
+          </span>
+          <button className="btn small ghost" disabled={busy} onClick={() => setRemoving(p.id)}>
+            Remove
+          </button>
+        </div>
+      ))}
+      {here && (
+        <div className="toggle">
+          <span>
+            {k.passkeys.length ? 'Another device' : unlockName().replace(/^a /, 'A ')}
+            <span className="sub">{k.passkeys.length ? 'Only if quick unlock doesn’t work here' : 'No code to type'}</span>
+          </span>
+          <button className={`btn small${k.passkeys.length ? ' ghost' : ''}`} disabled={busy} onClick={() => void run(() => addPasskey(label))}>
+            {k.passkeys.length ? 'Add this one' : 'Turn on'}
+          </button>
+        </div>
+      )}
+      <div className="toggle">
+        <span>
+          Recovery code
+          <span className="sub">{k.hasCode ? 'You have one' : 'Optional spare. Not saved yet'}</span>
+        </span>
+        <button className="btn small ghost" disabled={busy} onClick={() => setCode(newRecoveryCode())}>
+          {k.hasCode ? 'Make a new one' : 'Save one'}
+        </button>
+      </div>
+      {err && <p className="error">{err}</p>}
+      {code && (
+        <Sheet title={k.hasCode ? 'New recovery code' : 'Your recovery code'} onClose={() => setCode(null)}>
+          {k.hasCode && <p>Your old code keeps working until you save this one.</p>}
+          <SaveCode
+            code={code}
+            onSaved={async () => {
+              await saveNewCode(code)
+              setCode(null)
+            }}
+          />
+        </Sheet>
+      )}
+      {removing && (
+        <Sheet title="Remove quick unlock?" onClose={() => setRemoving(null)}>
+          <p>It stops opening this account. Devices that are already in stay in.</p>
+          <button
+            className="btn block"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const id = removing
+                setRemoving(null)
+                await removePasskey(id)
+              })
+            }
+          >
+            Remove
+          </button>
+        </Sheet>
+      )}
+    </section>
   )
 }
 
@@ -431,7 +753,7 @@ export function ShareKeysSheet() {
     <Sheet title={changed ? `${m.name} has a new key` : `Let ${m.name} in?`} onClose={() => dismissShare(m)}>
       {changed ? (
         <p>
-          {m.name}’s account key changed. That happens when they start over after losing their phone and recovery code. <b>Only continue if {m.name} told you they did that.</b>
+          {m.name}’s account key changed. That happens when they start over after losing their way back in. <b>Only continue if {m.name} told you they did that.</b>
         </p>
       ) : (
         <p>
@@ -504,7 +826,7 @@ export function LockCard({ canManage }: { canManage: boolean }) {
       {open && (
         <Sheet title="Lock your household?" onClose={() => !busy && setOpen(false)}>
           <p>This phone locks everything and replaces the readable copy on our server. It takes a few seconds.</p>
-          <p>Everyone else in the household gets asked to save their own recovery code, then you’ll tap to let each of them in. Helpers lose access until you do.</p>
+          <p>Everyone else in the household gets asked to set up their own key, then you’ll tap to let each of them in. Helpers lose access until you do.</p>
           {err && <p className="error">{err}</p>}
           <button
             className="btn block"
@@ -539,7 +861,7 @@ export function LostPhoneSheet({ onClose }: { onClose: () => void }) {
       <ul className="promises" style={{ margin: '12px 0 16px' }}>
         <li>
           <span aria-hidden>🗝️</span>
-          <span>You’ll get a <b>new recovery code</b>. The old one stops working.</span>
+          <span>You’ll set up a <b>new way back in</b>. The old ones stop working.</span>
         </li>
         <li>
           <span aria-hidden>📱</span>
@@ -547,23 +869,21 @@ export function LostPhoneSheet({ onClose }: { onClose: () => void }) {
         </li>
       </ul>
       {err && <p className="error">{err}</p>}
-      <button
-        className="btn block"
+      <NewKeyButtons
         disabled={busy}
-        onClick={async () => {
+        verb="Make new keys"
+        onPick={async (passkey) => {
           setBusy(true)
           setErr(null)
           try {
-            await replaceAccountKey()
+            await replaceAccountKey(await passkey?.())
             onClose()
           } catch (e) {
             setErr((e as Error).message)
             setBusy(false)
           }
         }}
-      >
-        {busy ? 'Making new keys…' : 'Make new keys'}
-      </button>
+      />
     </Sheet>
   )
 }
@@ -571,7 +891,7 @@ export function LostPhoneSheet({ onClose }: { onClose: () => void }) {
 /** A short note under a member's name about their keys. */
 export function memberKeyNote(m: Member, family: { encrypted?: boolean; keys?: { have: Record<string, unknown> } }): string | null {
   if (!family.encrypted) return null
-  if (!m.pub) return 'Needs to open the app and save a recovery code'
+  if (!m.pub) return 'Needs to open the app and set up their key'
   if (!family.keys?.have[m.userId]) return 'Waiting for keys'
   return null
 }

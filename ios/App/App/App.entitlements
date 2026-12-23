@@ -6,6 +6,8 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:myhomestead.netlify.app</string>
+		<!-- Face ID unlock. Must match PASSKEY_ADDRESS in src/lib/passkey.ts. -->
+		<string>webcredentials:myhomestead.netlify.app</string>
 	</array>
 	<!-- Notifications from Apple. Xcode switches this to production for TestFlight and the App Store. -->
 	<key>aps-environment</key>

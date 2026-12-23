@@ -38,9 +38,20 @@ interface Vault {
   pub: JsonWebKey
   fp: string
   privEnc: string // their private key, sealed with their account secret
-  recovery: string // their account secret, sealed with their recovery code
+  recovery?: string // their account secret, sealed with their recovery code, if they saved one
+  passkeys?: VaultPasskey[] // the same secret, sealed so a passkey (Face ID) opens it
   createdAt: number
 }
+/** The passkey itself stays on the person's devices. We hold its public id and a box we can't open. */
+interface VaultPasskey {
+  id: string
+  box: string
+  synced: boolean // carried by Apple, Google or a password manager
+  at: number
+}
+const MAX_PASSKEYS = 10
+/** Something must get them back in after losing every device: a code, or a passkey that isn't stuck on one. */
+const hasSpareKey = (v: Pick<Vault, 'recovery' | 'passkeys'>) => !!v.recovery || !!v.passkeys?.some((p) => p.synced)
 
 /** A new phone asking one of the person's other phones for their account secret. */
 interface PairRequest {
@@ -60,6 +71,14 @@ function cleanPub(v: unknown): JsonWebKey | null {
   return { kty: 'EC', crv: 'P-256', x: k.x, y: k.y }
 }
 const cleanB64 = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max && B64.test(v) ? v : null)
+
+function cleanPasskey(v: unknown): VaultPasskey | null {
+  if (!v || typeof v !== 'object') return null
+  const p = v as Record<string, unknown>
+  const box = cleanB64(p.box, 500)
+  if (typeof p.id !== 'string' || p.id.length > 1400 || !B64URL.test(p.id) || !box) return null
+  return { id: p.id, box, synced: p.synced === true, at: Date.now() }
+}
 
 async function fingerprint(jwk: JsonWebKey): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${jwk.x}.${jwk.y}`)))
@@ -512,9 +531,11 @@ async function handle(req: Request, context: Context): Promise<Response> {
       // Make (or, after "start over", replace) this person's account key.
       const pub = cleanPub(body.pub)
       const privEnc = cleanB64(body.privEnc, 2000)
-      const recovery = cleanB64(body.recovery, 500)
-      if (!pub || !privEnc || !recovery) return fail('Those keys don’t look right', 400)
-      const vault: Vault = { pub, fp: await fingerprint(pub), privEnc, recovery, createdAt: Date.now() }
+      const recovery = cleanB64(body.recovery, 500) ?? undefined
+      const passkey = cleanPasskey(body.passkey)
+      const ways = { recovery, passkeys: passkey ? [passkey] : [] }
+      if (!pub || !privEnc || !hasSpareKey(ways)) return fail('Those keys don’t look right', 400)
+      const vault: Vault = { pub, fp: await fingerprint(pub), privEnc, ...ways, createdAt: Date.now() }
       if (body.replace === true) await db().setJSON(`vault/${user.id}`, vault)
       else {
         const { modified } = await db().setJSON(`vault/${user.id}`, vault, { onlyIfNew: true })
@@ -529,6 +550,38 @@ async function handle(req: Request, context: Context): Promise<Response> {
         })).catch(() => null)
       const family = link ? await readFamily(link.familyId) : null
       return reply(family?.doc ?? null, { vault })
+    }
+
+    case 'passkey-add':
+    case 'passkey-remove':
+    case 'code-set': {
+      // Change the ways into an account key, from a device that's already in.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const cur = await db().getWithMetadata(`vault/${user.id}`, { type: 'json' })
+        const vault = cur?.data as Vault | undefined
+        if (!cur || !vault) return fail('This account has no keys yet', 400)
+        const next: Vault = { ...vault }
+        if (action === 'passkey-remove') {
+          next.passkeys = (vault.passkeys ?? []).filter((p) => p.id !== body.id)
+          if (!hasSpareKey(next)) return fail('Save a recovery code first, so you still have a way back in', 409)
+        } else {
+          // Sealed for a key that has since been replaced: it would open nothing.
+          if (body.fp !== vault.fp) return fail('Your account key changed. Close the app and open it again.', 409)
+          if (action === 'code-set') {
+            const recovery = cleanB64(body.recovery, 500)
+            if (!recovery) return fail('That code doesn’t look right', 400)
+            next.recovery = recovery
+          } else {
+            const passkey = cleanPasskey(body.passkey)
+            if (!passkey) return fail('That passkey doesn’t look right', 400)
+            next.passkeys = [...(vault.passkeys ?? []).filter((p) => p.id !== passkey.id), passkey]
+            if (next.passkeys.length > MAX_PASSKEYS) return fail('That’s as many as we can keep. Remove one first.', 409)
+          }
+        }
+        const { modified } = await db().setJSON(`vault/${user.id}`, next, { onlyIfMatch: cur.etag })
+        if (modified) return json({ vault: next })
+      }
+      return fail('Busy, please try again', 409)
     }
 
     case 'pair-start': {

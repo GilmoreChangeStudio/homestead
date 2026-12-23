@@ -132,6 +132,9 @@ export const isRecoveryComplete = (input: string) => {
 
 export const recoveryKey = (code: string, userId: string) => hkdf(enc.encode(normalizeRecovery(code)), enc.encode(`homestead recovery ${userId}`), 'homestead recovery v1')
 
+/** What a passkey hands back, made into a key for this account only. */
+export const passkeyKey = (prf: Uint8Array, userId: string) => hkdf(prf, enc.encode(`homestead passkey ${userId}`), 'homestead passkey v1')
+
 // ---- Household key ring -----------------------------------------------------
 
 export interface Ring {

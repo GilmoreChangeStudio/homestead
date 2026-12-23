@@ -9,6 +9,9 @@ import { Capacitor } from '@capacitor/core'
  */
 export const isNative = () => Capacitor.isNativePlatform()
 
+/** A preview link (deploy-preview-5--myhomestead…). It keeps its own accounts, keys and data, apart from the real app. */
+export const isTestCopy = () => /--/.test(location.hostname) && location.hostname.endsWith('.netlify.app')
+
 /** Where the server is. The apps use the live site unless a build says otherwise. */
 export const SERVER = (import.meta.env.VITE_SERVER_ORIGIN as string | undefined)?.replace(/\/$/, '') || 'https://myhomestead.netlify.app'
 

@@ -29,7 +29,7 @@ import { scheduleOf } from '../lib/day'
 import type { Schedule } from '../shared/model'
 import { Check, Switch } from './ui'
 import { Sheet } from './ui'
-import { LockCard, LostPhoneSheet, memberKeyNote } from './Keys'
+import { LockCard, LostPhoneSheet, memberKeyNote, WaysBackCard } from './Keys'
 import { isNative, shareSheet, siteOrigin } from '../lib/native'
 
 export const PENDING_JOIN = 'hs:join'
@@ -49,6 +49,7 @@ export function Household({ focus }: { focus?: string }) {
 
       <Sharing />
       <NotificationsCard />
+      <WaysBackCard />
 
       {access.outfits && (
       <section className="card">

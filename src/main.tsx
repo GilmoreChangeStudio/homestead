@@ -5,7 +5,7 @@ import { Root } from './components/Account'
 import { PENDING_JOIN } from './components/Household'
 import { initAuth, PENDING_JOIN_KEY, startSyncLoop, syncNow } from './lib/sync'
 import { onNotificationTap } from './lib/nativePush'
-import { isNative, setUpNative } from './lib/native'
+import { isNative, isTestCopy, setUpNative } from './lib/native'
 import './styles.css'
 
 // In the iPhone/Android app: cookies, server address and opened links. Must run before Identity starts.
@@ -31,8 +31,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative()) {
   window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'))
 }
 
-// Preview links (deploy-preview-5--myhomestead…) keep their own accounts' keys and data, apart from the real app.
-const testCopy = /--/.test(location.hostname) && location.hostname.endsWith('.netlify.app')
+const testCopy = isTestCopy()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

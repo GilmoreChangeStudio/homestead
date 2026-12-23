@@ -33,8 +33,8 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
           phones hold. We store them but can’t read them. We can still see emails, who’s in the household, and when things change.
         </p>
         <p>
-          Keep your recovery code somewhere safe. We don’t have a copy, so if you lose every phone and nobody in your household can
-          let a new one in, it’s the only way back.
+          Face ID (or a passkey) and a recovery code are your ways back in on a new phone. We can’t reset either one. If you lose
+          them and every device, and nobody in your household can let you in, your lists can’t be recovered.
         </p>
 
         <h4>Notifications</h4>
