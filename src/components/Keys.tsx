@@ -644,7 +644,7 @@ export function WaysBackCard() {
           <span>
             Quick unlock
             <span className="sub">
-              Added {new Date(p.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+              Face ID or similar. Added {new Date(p.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
               {p.synced ? '' : ' · that device only'}
             </span>
           </span>
