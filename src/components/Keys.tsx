@@ -206,7 +206,14 @@ function OfferPasskey() {
         >
           {busy ? 'Setting up…' : `Use ${name}`}
         </button>
-        <button className="textlink" disabled={busy} onClick={done}>
+        <button
+          className="textlink"
+          disabled={busy}
+          onClick={() => {
+            stopNudging()
+            done()
+          }}
+        >
           Not now
         </button>
       </div>
@@ -524,7 +531,7 @@ function EnterCode({ onBack }: { onBack: () => void }) {
               else
                 setErr(
                   isTestCopy()
-                    ? 'That code doesn’t match. This is a test copy with its own accounts, so the code from the real app won’t work here.'
+                    ? 'That code doesn’t match. This is a test copy with its own keys, so the code from the real app won’t work here.'
                     : 'That code doesn’t match this account. Check it and try again. If you’ve made a newer code, only the newest one works.',
                 )
             } catch (e) {
@@ -608,6 +615,75 @@ function NewKeyButtons({ verb, disabled, onPick }: { verb: string; disabled: boo
         {verb} with a recovery code
       </button>
     </>
+  )
+}
+
+const NUDGED = 'homestead.passkeyNudge'
+const stopNudging = () => {
+  try {
+    localStorage.setItem(NUDGED, '1')
+  } catch {
+    /* private mode */
+  }
+}
+
+/** On Today, once per device: people who set up with a code before Face ID was here can add it. */
+export function PasskeyNudge() {
+  const k = useKeys()
+  const here = usePasskeysHere()
+  const label = usePasskeyLabel()
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [done, setDone] = useState(() => {
+    try {
+      return localStorage.getItem(NUDGED) === '1'
+    } catch {
+      return true
+    }
+  })
+  if (done || !here || k.status !== 'ready' || k.passkeys.length) return null
+  const finish = () => {
+    stopNudging()
+    setDone(true)
+  }
+  const name = unlockName()
+  return (
+    <section className="card nudge" aria-label={`Use ${name} to get back in`}>
+      <div className="nudge-row">
+        <span className="big-emoji" aria-hidden>
+          🔐
+        </span>
+        <div>
+          <h2 style={{ margin: 0 }}>Skip the recovery code</h2>
+          <p className="muted" style={{ margin: '4px 0 0' }}>
+            Use {name} to get back in on a new phone or after signing out. Your code still works as a spare.
+          </p>
+        </div>
+      </div>
+      {err && <p className="error">{err}</p>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button className="btn ghost" disabled={busy} onClick={finish}>
+          Not now
+        </button>
+        <button
+          className="btn block"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setErr(null)
+            try {
+              await addPasskey(label)
+              finish()
+            } catch (e) {
+              setErr((e as Error).message)
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? 'Setting up…' : `Use ${name}`}
+        </button>
+      </div>
+    </section>
   )
 }
 

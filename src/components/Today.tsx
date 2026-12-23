@@ -18,6 +18,7 @@ import { ago, useFlash, useLatestFromOthers } from './live'
 import { AuthSheet } from './Household'
 import { MeButton } from './PageHead'
 import { MovedCard } from './Moved'
+import { PasskeyNudge } from './Keys'
 import { eventLine, kindEmoji } from '../lib/events'
 import type { HomeEvent } from '../shared/model'
 import { Check, dueLabel, Lock, Sheet, todayStr, tomorrowStr } from './ui'
@@ -141,6 +142,7 @@ export function Today({ go, alertBar }: { go: Go; alertBar?: ReactNode }) {
 
       <div className="stack today-stack">
         <MovedCard />
+        <PasskeyNudge />
         <ChangesCard />
 
         {phase === 'morning' && (
