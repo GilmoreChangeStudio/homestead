@@ -1807,6 +1807,32 @@ textarea.input.mono {
   font-weight: 600;
 }
 
+/* At the old web address: where Homestead lives now */
+.new-address {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  background: #264e59;
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.new-address a {
+  color: #fff;
+  font-weight: 600;
+}
+.new-address button {
+  flex: none;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 /* Move a to-do to another list */
 .move-to {
   display: grid;

@@ -20,6 +20,10 @@ describe('links that open the app', () => {
   it('keeps a password-reset token', () => {
     expect(inAppPath(`${SERVER}/#recovery_token=abc`)).toBe('/#recovery_token=abc')
   })
+  it('still opens links sent before the move to gethomestead.app', () => {
+    expect(SERVER).toBe('https://gethomestead.app')
+    expect(inAppPath('https://myhomestead.netlify.app/?join=ABCD2345#k=secret')).toBe('/?join=ABCD2345#k=secret')
+  })
   it('ignores links to any other site', () => {
     expect(inAppPath('https://evil.example/?join=ABCD2345')).toBeNull()
     expect(inAppPath('not a url')).toBeNull()

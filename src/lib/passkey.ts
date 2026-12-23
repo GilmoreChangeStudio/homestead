@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { HOME } from './address'
 import { b64, b64url, unb64, unb64url } from './crypto'
 import { isNative, isTestCopy } from './native'
 import { nativePushHere as iPhoneApp } from './nativePush'
@@ -18,7 +19,7 @@ import { nativePushHere as iPhoneApp } from './nativePush'
  * The iPhone app names the same address in App.entitlements (webcredentials),
  * and that address must serve /.well-known/apple-app-site-association.
  */
-export const PASSKEY_ADDRESS = 'gethomestead.app'
+export const PASSKEY_ADDRESS = new URL(HOME).hostname
 // Test copies and local builds use their own address, so they never mix with the real app.
 const rpId = () => (!isNative() && (isTestCopy() || location.hostname === 'localhost') ? location.hostname : PASSKEY_ADDRESS)
 

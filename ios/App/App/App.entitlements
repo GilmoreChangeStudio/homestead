@@ -2,9 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Invite and password-reset links on myhomestead.netlify.app open the app (see public/.well-known/apple-app-site-association). -->
+	<!-- Invite and password-reset links on gethomestead.app (and the first address, myhomestead.netlify.app) open the app (see public/.well-known/apple-app-site-association). -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
+		<string>applinks:gethomestead.app</string>
 		<string>applinks:myhomestead.netlify.app</string>
 		<!-- Face ID unlock. Must match PASSKEY_ADDRESS in src/lib/passkey.ts. -->
 		<string>webcredentials:gethomestead.app</string>

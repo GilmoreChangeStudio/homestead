@@ -76,7 +76,7 @@ export function vapidReady() {
   const priv = process.env.VAPID_PRIVATE_KEY
   if (!pub || !priv) return false
   if (!configured) {
-    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'https://myhomestead.netlify.app', pub, priv)
+    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'https://gethomestead.app', pub, priv)
     configured = true
   }
   return true
