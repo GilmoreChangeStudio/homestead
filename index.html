@@ -5,8 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>The Homestead</title>
     <meta name="description" content="Your household's morning at a glance: what the kids should wear, today's to-dos, groceries and notes." />
-    <meta name="theme-color" content="#f5f0e8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#15303a" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f0e8" />
+    <script>
+      // Right color from the first moment, so opening the app at night doesn't flash white. lib/night.ts takes over once it loads.
+      try {
+        var look = localStorage.getItem('homestead.look')
+        var hour = new Date().getHours()
+        if (look === 'dark' || (look !== 'light' && (hour >= 17 || hour < 5))) {
+          document.documentElement.setAttribute('data-night', '')
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#15303a')
+        }
+      } catch (e) {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
