@@ -89,6 +89,7 @@ interface Phone {
 }
 
 let handler: (req: Request, ctx: unknown) => Promise<Response>
+let faceHandler: typeof handler
 let active: Phone | null = null
 
 function activate(p: Phone) {
@@ -105,6 +106,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const headers = new Headers(init?.headers)
   if (active?.oldClient) headers.delete('x-homestead-client')
   const req = new Request(`https://app.test${path}`, { ...init, headers })
+  const login = path.match(/^\/api\/login\/(\w+)$/)
+  if (login) return faceHandler(req, { params: { step: login[1] } })
   return handler(req, { params: m ? { action: m[1] } : {} })
 }) as typeof fetch
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true, language: 'en-US' }, configurable: true })
@@ -240,6 +243,7 @@ beforeEach(async () => {
   env.gone.clear()
   vi.resetModules()
   handler = (await import('../netlify/functions/api.mts')).default as never
+  faceHandler = (await import('../netlify/functions/face-login.mts')).default as never
 })
 
 describe('locking an existing household', () => {
@@ -1037,16 +1041,16 @@ describe('logging in with a passkey', () => {
     await household(new PasskeyAccount())
     env.user = null
     const call = async (action: string, body: unknown) => {
-      const r = await handler(new Request('https://app.test/', { method: 'POST', body: JSON.stringify(body) }), { params: { action } })
+      const r = await (['start', 'finish'].includes(action) ? faceHandler : handler)(new Request('https://app.test/', { method: 'POST', body: JSON.stringify(body) }), { params: { action, step: action } })
       return { status: r.status, body: await r.json() }
     }
     const id = vault().passkeys[0].id
-    expect((await call('face-start', { userId: 'james', id: 'made-up' })).status).toBe(404)
-    expect((await call('face-start', { userId: '../users/james', id })).status).toBe(404)
-    expect((await call('face-start', null)).status).toBe(404)
-    expect((await call('face-start', { userId: 'james', id })).status).toBe(200)
-    expect((await call('face-finish', { userId: 'james', nonce: 'AAAA' })).status).toBe(403)
-    expect((await call('face-finish', { userId: 'james' })).status).toBe(403)
+    expect((await call('start', { userId: 'james', id: 'made-up' })).status).toBe(404)
+    expect((await call('start', { userId: '../users/james', id })).status).toBe(404)
+    expect((await call('start', null)).status).toBe(404)
+    expect((await call('start', { userId: 'james', id })).status).toBe(200)
+    expect((await call('finish', { userId: 'james', nonce: 'AAAA' })).status).toBe(403)
+    expect((await call('finish', { userId: 'james' })).status).toBe(403)
     expect((await call('vault', {})).status).toBe(401)
     expect(logins()).toHaveLength(0)
 
@@ -1054,12 +1058,12 @@ describe('logging in with a passkey', () => {
     let answer = ''
     const real = globalThis.fetch
     globalThis.fetch = ((i: string, init: RequestInit) => {
-      if (String(i).endsWith('face-finish')) answer = String(init.body)
+      if (String(i).endsWith('/login/finish')) answer = String(init.body)
       return real(i, init)
     }) as typeof fetch
     const next = await phone('james', 'James')
     await alone(next, ({ sync }) => sync.signInWithFace()).finally(() => (globalThis.fetch = real))
-    expect((await call('face-finish', JSON.parse(answer))).status).toBe(403)
+    expect((await call('finish', JSON.parse(answer))).status).toBe(403)
   })
 
   it('stops for other devices after a new password, a removed passkey or a lost phone, but not for this one', async () => {
@@ -1088,6 +1092,70 @@ describe('logging in with a passkey', () => {
     const c = await login()
     await alone(a, async ({ sync, keys }) => sync.replaceAccountKey(await keys.newPasskey('james@test')))
     expect([await isIn(a), await isIn(c)]).toEqual([true, false])
+  })
+
+  it('someone with only a stolen password can’t stay in through Face ID after the owner resets it', async () => {
+    const apple = new PasskeyAccount()
+    const owner = await household(apple)
+    // The thief logs in with the password and starts over, so the account key is now theirs.
+    const theirs = new PasskeyAccount()
+    holdPasskeys(theirs)
+    const thief = await phone('james', 'James')
+    await on(thief, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await sync.replaceAccountKey(await keys.newPasskey('mine now'))
+    })
+    const tries = async (p: Phone) => alone(p, ({ sync }) => sync.signInWithFace().then(() => 'in', (e: Error) => e.message))
+    expect(await tries(await phone('james', 'James'))).toBe('in')
+
+    // The owner resets the password. Every way in through the thief's key stops, and stays stopped.
+    await restart(owner)
+    await on(owner, async ({ sync, keys }) => {
+      await sync.setNewPassword('new password')
+      await keys.initKeys('james')
+      expect(keys.keysState().status).toBe('phone')
+    })
+    expect(logins()).toHaveLength(0)
+    expect(await tries(await phone('james', 'James'))).toMatch(/password was changed/)
+    // Starting over puts the owner's own key back.
+    holdPasskeys(apple)
+    await on(owner, async ({ sync, keys }) => sync.replaceAccountKey(await keys.newPasskey('james@test')))
+    expect(await tries(await phone('james', 'James'))).toBe('in')
+  })
+
+  it('works again after the owner changes the password and opens their own key', async () => {
+    const first = await household(new PasskeyAccount())
+    await on(first, ({ sync }) => sync.setNewPassword('new password'))
+    expect(vault().loginPaused).toBeUndefined()
+    // Changed on a device that isn't unlocked yet: paused until it is.
+    const other = await phone('james', 'James')
+    await on(other, ({ sync }) => sync.setNewPassword('newer password'))
+    expect(vault().loginPaused).toBe(true)
+    await on(other, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithPasskey()).toBe(true)
+    })
+    await vi.waitFor(() => expect(vault().loginPaused).toBeUndefined())
+  })
+
+  it('ends when the account is gone, after 90 days unused, and for a token that’s a letter off', async () => {
+    await household(new PasskeyAccount())
+    const p = await phone('james', 'James')
+    await alone(p, ({ sync }) => sync.signInWithFace())
+    const { token } = JSON.parse(p.ls.getItem('hs:face')!)
+    const call = async (login: string) => (await handler(new Request('https://app.test/', { method: 'POST', headers: { 'x-homestead-login': login }, body: '{}' }), { params: { action: 'vault' } })).status
+    expect(await call(token)).toBe(200)
+    expect(await call(`${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`)).toBe(401)
+    const key = logins()[0]
+    const old = JSON.parse(env.blobs.get(key)!.data)
+    await env.store.setJSON(key, { ...old, at: Date.now() - 2 * 86_400_000 })
+    env.gone.add('james')
+    await expect(alone(p, ({ sync }) => sync.api('/api/family/vault', {}))).rejects.toMatchObject({ status: 401 })
+    expect(logins()).toHaveLength(0)
+    // Unused for 90 days.
+    env.gone.clear()
+    await env.store.setJSON(key, { ...old, at: Date.now() - 91 * 86_400_000 })
+    await expect(call(token)).resolves.toBe(401)
   })
 
   it('goes with the account when it’s deleted, here or by the host', async () => {

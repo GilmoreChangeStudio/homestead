@@ -725,6 +725,7 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
       onClose()
     } catch (e) {
       if (wasCancelled(e)) setErr({ text: `That was cancelled, or ${unlockName()} isn’t set up for your account yet. You can log in with your email.` })
+      else if ((e as { status?: number }).status === 429) setErr({ text: 'Too many tries. Wait a minute, or log in with your email.' })
       else setErr(friendly(e as Error, mode))
     } finally {
       setBusy(false)

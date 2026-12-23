@@ -15,6 +15,7 @@ import {
   keysState,
   loginWithPasskey,
   noteLastUser,
+  resumeFaceLogin,
   locksFor,
   locksWith,
   myWrap,
@@ -223,6 +224,7 @@ export async function setNewPassword(password: string) {
   await identity.updateUser({ password })
   // Whoever else is logged in with Face ID has to do it again.
   await api('/api/family/logins-end', {}).catch(() => undefined)
+  await resumeFaceLogin()
 }
 
 // ---- API ------------------------------------------------------------------

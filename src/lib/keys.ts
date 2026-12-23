@@ -3,6 +3,7 @@ import { keyNamesFor, needsKeys, scopeOf, type KeyView, type Wrap } from '../sha
 import { roleOf } from '../shared/access'
 import type { Member } from '../shared/model'
 import { api } from './api'
+import { faceLogin } from './session'
 import { clearRingsForNotifications, saveRingForNotifications } from './nativePush'
 import {
   b64,
@@ -42,6 +43,7 @@ export interface VaultRecord {
   privEnc: string
   recovery?: string // missing when they unlock with a passkey and never saved a code
   passkeys?: PasskeyRecord[]
+  loginPaused?: true // since a new password: see resumeFaceLogin
 }
 
 /** The account secret, sealed so one passkey opens it. */
@@ -154,7 +156,13 @@ async function unlock(userId: string, s: Uint8Array, vault: VaultRecord): Promis
   pub = vault.pub
   personal = await personalKey(s)
   set({ fp: vault.fp })
+  if (vault.loginPaused) void resumeFaceLogin()
   return true
+}
+
+/** A new password pauses Face ID logins. This device has the password and opens the account key, so turn them back on. */
+export async function resumeFaceLogin() {
+  if (secret && account && !faceLogin()) await api('/api/family/login-resume', { fp: account.fp }).catch(() => undefined)
 }
 
 export async function initKeys(userId: string) {
@@ -308,7 +316,7 @@ export async function loginWithPasskey(begin: (s: FaceSession) => void) {
   let answer: { id: string } & Answer
   const found = (answer = await findPasskey(guess))
   const { userId, id } = found
-  const start = await api<{ box: string; box2?: string; privEnc: string; ask: string }>('/api/family/face-start', { userId, id })
+  const start = await api<{ box: string; box2?: string; privEnc: string; ask: string }>('/api/login/start', { userId, id })
   let s: Uint8Array
   if (start.box2 && found.prf2) s = await openWith(await passkeyKey(found.prf2, userId), start.box2, passkeyLoginAad(userId, id))
   else {
@@ -322,7 +330,8 @@ export async function loginWithPasskey(begin: (s: FaceSession) => void) {
     s = await openWith(await passkeyKey(answer.prf, userId), start.box, passkeyAad(userId, id))
   }
   const nonce = await openFrom(await openWith(s, start.privEnc, privAad(userId)), start.ask, `login:${userId}`)
-  const session = await api<FaceSession>('/api/family/face-finish', { userId, nonce: b64(nonce) })
+  const session = await api<FaceSession>('/api/login/finish', { userId, nonce: b64(nonce) })
+  if (session.user.id !== userId) throw new Error('That didn’t match. Try again.')
   await local.set(secretKey(userId), s)
   begin(session)
   await initKeys(userId)
