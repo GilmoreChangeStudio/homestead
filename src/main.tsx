@@ -7,7 +7,7 @@ import { PENDING_JOIN } from './components/Household'
 import { initAuth, PENDING_JOIN_KEY, startSyncLoop, syncNow } from './lib/sync'
 import { onNotificationTap } from './lib/nativePush'
 import { HOME, newAddressFor } from './lib/address'
-import { isNative, setUpNative } from './lib/native'
+import { isNative, isTestCopy, setUpNative } from './lib/native'
 import { applyNight, getLook, isNight } from './lib/night'
 import { store } from './lib/store'
 import './styles.css'
@@ -22,6 +22,15 @@ if (moveTo) location.replace(moveTo)
 else start()
 
 function start() {
+  // Netlify floats its own bar over the bottom of preview links; .is-test-copy hides it.
+  document.documentElement.classList.toggle('is-test-copy', isTestCopy())
+
+  // Two taps to try Face ID on a real phone, without an account. Never on the real app.
+  if ((isTestCopy() || location.hostname === 'localhost') && new URLSearchParams(location.search).has('face-id-test')) {
+    void import('./components/FaceIdTest').then(({ FaceIdTest }) => createRoot(document.getElementById('root')!).render(<FaceIdTest />))
+    return
+  }
+
   // Invite links look like /?join=ABCD2345. Remember the code, then tidy the URL.
   const params = new URLSearchParams(location.search)
   const join = params.get('join')
@@ -42,12 +51,9 @@ function start() {
     window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'))
   }
 
-  // Preview links (deploy-preview-5--myhomestead…) keep their own accounts' keys and data, apart from the real app.
-  const testCopy = /--/.test(location.hostname) && location.hostname.endsWith('.netlify.app')
-
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      {testCopy && (
+      {isTestCopy() && (
         <div className="test-copy" role="note">
           Test copy. Not your real household. <a href={HOME}>Go to the real app</a>
         </div>

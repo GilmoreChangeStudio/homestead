@@ -686,6 +686,11 @@ textarea.input {
   gap: 12px;
   padding: 10px 0;
 }
+.toggle .sub {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
 .switch {
   width: 50px;
   height: 30px;
@@ -1796,6 +1801,15 @@ textarea.input.mono {
   color: #fff;
   font-size: 13px;
   text-align: center;
+}
+/* The bar above takes room from a full-height screen. */
+.is-test-copy .onboard {
+  min-height: calc(100dvh - 32px - env(safe-area-inset-top));
+}
+/* Netlify adds its own "Collaborate" bar to preview pages, over our bottom buttons. The app only ever uses #root. */
+.is-test-copy body > :not(#root),
+.is-test-copy > :not(head, body) {
+  display: none !important;
 }
 .test-copy a {
   color: #fff;

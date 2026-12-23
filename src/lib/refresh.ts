@@ -9,7 +9,9 @@ async function newVersionAvailable(): Promise<boolean> {
   // The iPhone/Android apps update through the store, not by reloading.
   if (isNative()) return false
   try {
-    const html = await (await fetch('/', { cache: 'no-store' })).text()
+    // The service worker answers a plain '/' with its saved copy, which is always this same version.
+    // An address it hasn't seen goes to the network.
+    const html = await (await fetch(`/?fresh=${Date.now()}`, { cache: 'no-store' })).text()
     const live = html.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/)?.[1]
     const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src')
     return !!live && !!mine && live !== mine
@@ -23,6 +25,27 @@ export async function refreshAll() {
   window.dispatchEvent(new Event(REFRESH_EVENT))
   const [, update] = await Promise.all([syncNow({ full: false }), newVersionAvailable(), new Promise((r) => setTimeout(r, 600))])
   if (update) location.reload()
+}
+
+/**
+ * Coming back to a tab left open on a locked screen loads the newest app, so
+ * nobody is stuck looking for a way in that their old page doesn't have. Only
+ * while `idle`: never in the middle of typing a code or approving a device.
+ */
+export function useNewestOnReturn(idle: boolean) {
+  useEffect(() => {
+    if (!idle) return
+    let on = true
+    const check = () => {
+      if (document.visibilityState !== 'visible') return
+      void newVersionAvailable().then((yes) => yes && on && location.reload())
+    }
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      on = false
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [idle])
 }
 
 const TRIGGER = 70

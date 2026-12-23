@@ -1,6 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mealFits } from '../src/lib/meals'
+import { b64url, unb64url } from '../src/lib/crypto'
 import { OPEN_FIELDS } from '../src/shared/envelope'
 
 // End-to-end tests for locked households: real app code on several "phones"
@@ -101,7 +102,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   return handler(req, { params: m ? { action: m[1] } : {} })
 }) as typeof fetch
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true, language: 'en-US' }, configurable: true })
-;(globalThis as Record<string, unknown>).location = { reload: () => undefined }
+;(globalThis as Record<string, unknown>).location = { reload: () => undefined, hostname: 'localhost' }
 
 async function phone(id: string, name: string): Promise<Phone> {
   const p = { user: { id, email: `${id}@test`, name }, ls: new MemStorage(), ss: new MemStorage(), idb: new IDBFactory() } as Phone
@@ -183,7 +184,42 @@ function seedPlainHousehold() {
   env.store.setJSON('users/kelli', { familyId: 'fam1' })
 }
 
+/**
+ * A stand-in for passkeys: an account (Apple, Google) carries them between its
+ * devices, and each always gives the same secret for the same question.
+ */
+class PasskeyAccount {
+  kept = new Map<string, string>()
+  constructor(public synced = true) {}
+  async prf(id: string, input: BufferSource) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(this.kept.get(id)!), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    return { prf: { enabled: true, results: { first: await crypto.subtle.sign('HMAC', key, input) } } }
+  }
+  credentials = {
+    create: async ({ publicKey }: { publicKey: PublicKeyCredentialCreationOptions }) => {
+      const id = b64url(crypto.getRandomValues(new Uint8Array(16)))
+      if (publicKey.excludeCredentials?.some((c) => this.kept.has(b64url(new Uint8Array(c.id as ArrayBuffer))))) throw Object.assign(new Error('x'), { name: 'InvalidStateError' })
+      this.kept.set(id, crypto.randomUUID())
+      const ext = await this.prf(id, publicKey.extensions!.prf!.eval!.first)
+      const authData = new Uint8Array(37)
+      authData[32] = this.synced ? 0x0d : 0x05
+      return { rawId: unb64url(id).buffer, response: { getAuthenticatorData: () => authData.buffer }, getClientExtensionResults: () => ext }
+    },
+    get: async ({ publicKey }: { publicKey: PublicKeyCredentialRequestOptions }) => {
+      const id = publicKey.allowCredentials!.map((c) => b64url(new Uint8Array(c.id as Uint8Array<ArrayBuffer>))).find((i) => this.kept.has(i))
+      if (!id) throw Object.assign(new Error('x'), { name: 'NotAllowedError' })
+      const ext = await this.prf(id, publicKey.extensions!.prf!.eval!.first)
+      return { rawId: unb64url(id).buffer, getClientExtensionResults: () => ext }
+    },
+  }
+}
+function holdPasskeys(a: PasskeyAccount | null) {
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: true, language: 'en-US', userAgent: 'test', credentials: a?.credentials }, configurable: true })
+  ;(globalThis as Record<string, unknown>).PublicKeyCredential = a ? { isUserVerifyingPlatformAuthenticatorAvailable: async () => true } : undefined
+}
+
 beforeEach(async () => {
+  holdPasskeys(null)
   env.blobs.clear()
   vi.resetModules()
   handler = (await import('../netlify/functions/api.mts')).default as never
@@ -752,5 +788,153 @@ describe('notifications for locked households', () => {
     // Ben doesn't hear about his own changes, and Ana's choices are respected.
     expect(sealedFor(pending.entries, member('ben'), defaultPrefs())).toBeNull()
     expect(sealedFor(pending.entries, member('ana'), { ...defaultPrefs(), groceries: false })!.notes.map((x) => x.t)).toEqual(['todos'])
+  })
+})
+
+describe('getting back in with a passkey', () => {
+  const vault = () => JSON.parse(env.blobs.get('vault/james')!.data)
+
+  it('sets up with no recovery code, and opens a new phone on the same account', async () => {
+    seedPlainHousehold()
+    const apple = new PasskeyAccount()
+    holdPasskeys(apple)
+    const old = await phone('james', 'James')
+    await on(old, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+      expect(keys.keysState()).toMatchObject({ status: 'ready', hasCode: false })
+      await sync.syncNow({ full: true })
+      await sync.lockHousehold()
+    })
+    expect(vault().recovery).toBeUndefined()
+    // The server never holds what the passkey hands back.
+    for (const secret of apple.kept.values()) expect(serverText()).not.toContain(secret)
+
+    const next = await phone('james', 'James')
+    await on(next, async ({ sync, keys, store }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(keys.keysState().status).toBe('phone')
+      expect(await keys.restoreWithPasskey()).toBe(true)
+      await sync.syncNow({ full: true })
+      expect(store.store.get().todos.t1.title).toBe('Call the dentist')
+    })
+    // Still in after closing and reopening, without asking again.
+    await restart(next)
+    await on(next, async ({ keys }) => {
+      await keys.initKeys('james')
+      expect(keys.keysState().status).toBe('ready')
+    })
+  })
+
+  it('also gives a code when the passkey can\'t leave the device', async () => {
+    holdPasskeys(new PasskeyAccount(false))
+    const p = await phone('james', 'James')
+    await on(p, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+      expect(keys.keysState()).toMatchObject({ status: 'confirm', hasCode: true })
+    })
+  })
+
+  it('is offered after typing a code, works from then on, and leaves the code working', async () => {
+    const old = await phone('james', 'James')
+    const code = await setUp(old)
+    const apple = new PasskeyAccount()
+    holdPasskeys(apple)
+    const second = await phone('james', 'James')
+    await on(second, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithCode(code)).toBe(true)
+      expect(keys.keysState().status).toBe('offer')
+      await keys.addPasskey('james@test')
+      keys.endOffer()
+      expect(keys.keysState().status).toBe('ready')
+      await expect(keys.addPasskey('james@test')).rejects.toThrow(/already set up/)
+    })
+    const third = await phone('james', 'James')
+    await on(third, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithPasskey()).toBe(true)
+    })
+    const fourth = await phone('james', 'James')
+    await on(fourth, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithCode(code)).toBe(true)
+      expect(keys.keysState().status).toBe('ready') // already has one: don't ask again
+    })
+  })
+
+  it('swaps in a new code, and won\'t remove the last way back', async () => {
+    holdPasskeys(new PasskeyAccount())
+    const p = await phone('james', 'James')
+    const code = await on(p, async ({ sync, keys, crypto }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+      const id = keys.keysState().passkeys[0].id
+      await expect(keys.removePasskey(id)).rejects.toThrow(/recovery code first/)
+      const first = crypto.newRecoveryCode()
+      await keys.saveNewCode(first)
+      const second = crypto.newRecoveryCode()
+      await keys.saveNewCode(second)
+      await keys.removePasskey(id)
+      expect(keys.keysState()).toMatchObject({ passkeys: [], hasCode: true })
+      return { first, second }
+    })
+    const next = await phone('james', 'James')
+    await on(next, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithCode(code.first)).toBe(false)
+      expect(await keys.restoreWithCode(code.second)).toBe(true)
+    })
+  })
+
+  it('"Lost a phone?" stops the old passkey', async () => {
+    seedPlainHousehold()
+    const apple = new PasskeyAccount()
+    holdPasskeys(apple)
+    const p = await phone('james', 'James')
+    await on(p, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+      await sync.syncNow({ full: true })
+      await sync.lockHousehold()
+    })
+    const before = vault().passkeys[0].id
+    await on(p, async ({ sync, keys }) => {
+      await sync.replaceAccountKey(await keys.newPasskey('james@test'))
+      expect(keys.keysState().status).toBe('ready')
+      await sync.syncNow({ full: true })
+    })
+    expect(vault().passkeys.map((k: { id: string }) => k.id)).not.toContain(before)
+    const next = await phone('james', 'James')
+    await on(next, async ({ sync, keys, store }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithPasskey()).toBe(true)
+      await sync.syncNow({ full: true })
+      expect(store.store.get().todos.t1.title).toBe('Call the dentist')
+    })
+  })
+
+  it('refuses keys with no way back, and boxes sealed for an old key', async () => {
+    const p = await phone('james', 'James')
+    await setUp(p)
+    const v = vault()
+    const call = (action: string, body: unknown) => handler(new Request('https://app.test/', { method: 'POST', body: JSON.stringify(body) }), { params: { action } })
+    expect((await call('vault-create', { pub: v.pub, privEnc: v.privEnc, replace: true })).status).toBe(400)
+    expect((await call('vault-create', { pub: v.pub, privEnc: v.privEnc, replace: true, passkey: { id: 'abc', box: 'AAAA', synced: false } })).status).toBe(400)
+    expect((await call('passkey-add', { fp: 'old', passkey: { id: 'abc', box: 'AAAA', synced: true } })).status).toBe(409)
+    expect(vault()).toEqual(v)
+  })
+})
+
+describe('which Apple devices can use a passkey here', () => {
+  it('leaves out versions that can lose the secret', async () => {
+    const { tooOldForPasskeys } = await import('../src/lib/passkey')
+    const ios = (v: string) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${v} like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1`
+    expect(tooOldForPasskeys(ios('17_6'))).toBe(true)
+    expect(tooOldForPasskeys(ios('18_3'))).toBe(true)
+    expect(tooOldForPasskeys(ios('18_6'))).toBe(false)
+    expect(tooOldForPasskeys('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15')).toBe(true)
+    expect(tooOldForPasskeys('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36')).toBe(false)
   })
 })

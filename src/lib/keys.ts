@@ -15,6 +15,7 @@ import {
   openRing,
   openWith,
   pairingCode,
+  passkeyKey,
   personalKey,
   recoveryKey,
   ringSubset,
@@ -25,12 +26,13 @@ import {
   type Locks,
   type Ring,
 } from './crypto'
+import { makePasskey, passkeysHere, usePasskey } from './passkey'
 
 // This phone's keys.
 //
 // Each person has an account secret. It lives only on their phones (IndexedDB
-// here; the Keychain in the store app) and, sealed with their recovery code, on
-// the server. From it come their account key pair (household keys are sealed
+// here; the Keychain in the store app) and, sealed with their passkeys (Face ID)
+// and recovery code, on the server. From it come their account key pair (household keys are sealed
 // to its public half) and their "Just me" key. Nothing here ever leaves the
 // phone readable.
 
@@ -38,7 +40,16 @@ export interface VaultRecord {
   pub: JsonWebKey
   fp: string
   privEnc: string
-  recovery: string
+  recovery?: string // missing when they unlock with a passkey and never saved a code
+  passkeys?: PasskeyRecord[]
+}
+
+/** The account secret, sealed so one passkey opens it. */
+export interface PasskeyRecord {
+  id: string
+  box: string
+  synced: boolean
+  at: number
 }
 
 export type KeyStatus =
@@ -47,6 +58,7 @@ export type KeyStatus =
   | 'setup' // no account key yet: make one and show the recovery code
   | 'confirm' // made, but the recovery code hasn't been confirmed as saved
   | 'phone' // the account has keys, this phone doesn't: approve from another phone or type the code
+  | 'offer' // just let in with a code or another device: offer a passkey for next time
   | 'ready'
   | 'error'
 
@@ -62,11 +74,14 @@ interface KeysState {
   fp?: string
   code?: string // only while waiting to be confirmed
   error?: string
+  passkeys: { id: string; at: number; synced: boolean }[]
+  hasCode: boolean
   pairAsk?: PairAsk | null // another phone of mine asking to be let in
   shareAsks: Member[] // people whose phones need the household keys, waiting for my OK
 }
 
-let state: KeysState = { status: 'off', shareAsks: [] }
+const OFF: KeysState = { status: 'off', shareAsks: [], passkeys: [], hasCode: false }
+let state = OFF
 const listeners = new Set<() => void>()
 const set = (patch: Partial<KeysState>) => {
   state = { ...state, ...patch }
@@ -84,6 +99,7 @@ let secret: Uint8Array | null = null
 let priv: Uint8Array | null = null
 let pub: JsonWebKey | null = null
 let personal: Uint8Array | null = null
+let account: VaultRecord | null = null // the sealed copy from the server, as last seen
 const rings = new Map<string, Ring>() // sealed box -> opened ring
 
 // ---- Storage on this phone (IndexedDB) --------------------------------------
@@ -114,7 +130,16 @@ const codeKey = (userId: string) => `code:${userId}`
 
 const privAad = (userId: string) => `vault:priv:${userId}`
 const recoveryAad = (userId: string) => `vault:recovery:${userId}`
+const passkeyAad = (userId: string, id: string) => `vault:passkey:${userId}:${id}`
 const pairAad = (userId: string) => `pair:${userId}`
+
+/** Remember the server's sealed copy, and what ways back in it has. */
+function noteVault(vault: VaultRecord | null) {
+  account = vault
+  set({ passkeys: (vault?.passkeys ?? []).map(({ id, at, synced }) => ({ id, at, synced })), hasCode: !!vault?.recovery })
+  return vault
+}
+const fetchVault = async () => noteVault((await api<{ vault: VaultRecord | null }>('/api/family/vault', {})).vault)
 
 /** Try an account secret against the account's sealed private key. */
 async function unlock(userId: string, s: Uint8Array, vault: VaultRecord): Promise<boolean> {
@@ -134,7 +159,7 @@ export async function initKeys(userId: string) {
   if (state.userId === userId && state.status !== 'off' && state.status !== 'error') return
   set({ status: 'loading', userId, error: undefined })
   try {
-    const { vault } = await api<{ vault: VaultRecord | null }>('/api/family/vault', {})
+    const vault = await fetchVault()
     const saved = await local.get<Uint8Array>(secretKey(userId))
     if (!vault) return set({ status: 'setup' })
     if (saved && (await unlock(userId, saved, vault))) {
@@ -147,24 +172,93 @@ export async function initKeys(userId: string) {
   }
 }
 
-/** Make this person's account key and recovery code. `replace` starts over after losing both. */
-export async function createAccountKey(replace = false) {
+export type NewPasskey = Awaited<ReturnType<typeof makePasskey>>
+
+/** Make a passkey for a new account key. Must come first after a tap, before anything slow. */
+export const newPasskey = (name: string) => makePasskey(state.userId!, name, [])
+
+const sealForPasskey = async (userId: string, s: Uint8Array, p: NewPasskey) => ({
+  id: p.id,
+  synced: p.synced,
+  box: await sealWith(await passkeyKey(p.prf, userId), s, passkeyAad(userId, p.id)),
+})
+
+/**
+ * Make this person's account key, opened by a passkey, a recovery code or both.
+ * A passkey that stays on one device isn't enough by itself: lose the device
+ * and it's gone, so that still comes with a code. `replace` starts over.
+ */
+export async function createAccountKey(replace = false, passkey?: NewPasskey) {
   const userId = state.userId!
   const s = newSecret()
   const kp = await newKeyPair()
-  const code = newRecoveryCode()
+  const code = passkey?.synced ? null : newRecoveryCode()
   const vault = {
     pub: kp.pub,
     privEnc: await sealWith(s, kp.priv, privAad(userId)),
-    recovery: await sealWith(await recoveryKey(code, userId), s, recoveryAad(userId)),
+    recovery: code ? await sealWith(await recoveryKey(code, userId), s, recoveryAad(userId)) : undefined,
+    passkey: passkey ? await sealForPasskey(userId, s, passkey) : undefined,
     replace,
   }
   const res = await api<{ vault: VaultRecord }>('/api/family/vault-create', vault)
   // Keep the code on this phone until the person confirms they saved it.
   await local.set(secretKey(userId), s)
-  await local.set(codeKey(userId), code)
+  if (code) await local.set(codeKey(userId), code)
+  else await local.del(codeKey(userId))
+  noteVault(res.vault)
   await unlock(userId, s, res.vault)
-  set({ status: 'confirm', code })
+  set(code ? { status: 'confirm', code } : { status: 'ready', code: undefined })
+}
+
+// ---- Passkeys (Face ID) and a new recovery code, once this phone is in -------
+
+/** Let a passkey on this device open the account from now on. Call straight from a tap. */
+export async function addPasskey(name: string) {
+  const userId = state.userId!
+  if (!secret || !account) throw new Error('This phone isn’t unlocked')
+  const p = await makePasskey(userId, name, state.passkeys.map((k) => k.id))
+  const passkey = await sealForPasskey(userId, secret, p)
+  noteVault((await api<{ vault: VaultRecord }>('/api/family/passkey-add', { passkey, fp: account.fp })).vault)
+}
+
+export async function removePasskey(id: string) {
+  noteVault((await api<{ vault: VaultRecord }>('/api/family/passkey-remove', { id })).vault)
+}
+
+/** Swap in a new recovery code, once the person has saved it. Any older code stops working. */
+export async function saveNewCode(code: string) {
+  const userId = state.userId!
+  if (!secret || !account) throw new Error('This phone isn’t unlocked')
+  const recovery = await sealWith(await recoveryKey(code, userId), secret, recoveryAad(userId))
+  noteVault((await api<{ vault: VaultRecord }>('/api/family/code-set', { recovery, fp: account.fp })).vault)
+}
+
+export const endOffer = () => state.status === 'offer' && set({ status: 'ready' })
+
+/** This phone was just let in. If a passkey would save them doing that again, offer one first. */
+async function letIn(userId: string, s: Uint8Array) {
+  await local.set(secretKey(userId), s)
+  set({ status: !state.passkeys.length && (await passkeysHere()) ? 'offer' : 'ready' })
+}
+
+/** Let this phone in with a passkey. Call straight from a tap. */
+export async function restoreWithPasskey(): Promise<boolean> {
+  const userId = state.userId!
+  // Ask first: some browsers refuse if anything slow comes between the tap and the question.
+  const { id, prf } = await usePasskey(userId, state.passkeys.map((k) => k.id))
+  const vault = await fetchVault()
+  const rec = vault?.passkeys?.find((p) => p.id === id)
+  if (!vault || !rec) return false
+  let s: Uint8Array
+  try {
+    s = await openWith(await passkeyKey(prf, userId), rec.box, passkeyAad(userId, id))
+  } catch {
+    return false
+  }
+  if (!(await unlock(userId, s, vault))) return false
+  await local.set(secretKey(userId), s)
+  set({ status: 'ready' })
+  return true
 }
 
 export async function confirmCodeSaved() {
@@ -175,8 +269,8 @@ export async function confirmCodeSaved() {
 /** Let this phone in with the recovery code. */
 export async function restoreWithCode(code: string): Promise<boolean> {
   const userId = state.userId!
-  const { vault } = await api<{ vault: VaultRecord | null }>('/api/family/vault', {})
-  if (!vault) return false
+  const vault = await fetchVault()
+  if (!vault?.recovery) return false
   let s: Uint8Array
   try {
     s = await openWith(await recoveryKey(code, userId), vault.recovery, recoveryAad(userId))
@@ -184,8 +278,7 @@ export async function restoreWithCode(code: string): Promise<boolean> {
     return false
   }
   if (!(await unlock(userId, s, vault))) return false
-  await local.set(secretKey(userId), s)
-  set({ status: 'ready' })
+  await letIn(userId, s)
   return true
 }
 
@@ -204,10 +297,9 @@ export async function startPairing(onCode: (code: string) => void, signal: Abort
     if (res.state === 'gone') return false
     if (res.state === 'approved' && res.box) {
       const s = await openFrom(kp.priv, res.box, pairAad(userId))
-      const { vault } = await api<{ vault: VaultRecord | null }>('/api/family/vault', {})
+      const vault = await fetchVault()
       if (!vault || !(await unlock(userId, s, vault))) return false
-      await local.set(secretKey(userId), s)
-      set({ status: 'ready' })
+      await letIn(userId, s)
       return true
     }
   }
@@ -368,7 +460,8 @@ export async function forgetKeys() {
   secret = priv = personal = null
   pub = null
   rings.clear()
-  state = { status: 'off', shareAsks: [] }
+  account = null
+  state = OFF
   listeners.forEach((l) => l())
 }
 
