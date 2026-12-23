@@ -2,9 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { Root } from './components/Account'
+import { NewAddressBar } from './components/NewAddress'
 import { PENDING_JOIN } from './components/Household'
 import { initAuth, PENDING_JOIN_KEY, startSyncLoop, syncNow } from './lib/sync'
 import { onNotificationTap } from './lib/nativePush'
+import { HOME, newAddressFor } from './lib/address'
 import { isNative, setUpNative } from './lib/native'
 import { applyNight, getLook, isNight } from './lib/night'
 import { store } from './lib/store'
@@ -14,38 +16,46 @@ import './styles.css'
 setUpNative()
 applyNight(isNight(new Date(), store.get().settings.schedule, getLook()))
 
-// Invite links look like /?join=ABCD2345. Remember the code, then tidy the URL.
-const params = new URLSearchParams(location.search)
-const join = params.get('join')
-if (join) {
-  sessionStorage.setItem(PENDING_JOIN, join.toUpperCase())
-  // A locked household's invite carries its keys after the #. Keep them for joining, then tidy them away.
-  const key = new URLSearchParams(location.hash.slice(1)).get('k')
-  if (key) sessionStorage.setItem(PENDING_JOIN_KEY, key)
-  history.replaceState(null, '', location.pathname)
+// Nothing saved at the old address: carry on at the new one, before anything uses up the link.
+const moveTo = newAddressFor(location, (k) => localStorage.getItem(k))
+if (moveTo) location.replace(moveTo)
+else start()
+
+function start() {
+  // Invite links look like /?join=ABCD2345. Remember the code, then tidy the URL.
+  const params = new URLSearchParams(location.search)
+  const join = params.get('join')
+  if (join) {
+    sessionStorage.setItem(PENDING_JOIN, join.toUpperCase())
+    // A locked household's invite carries its keys after the #. Keep them for joining, then tidy them away.
+    const key = new URLSearchParams(location.hash.slice(1)).get('k')
+    if (key) sessionStorage.setItem(PENDING_JOIN_KEY, key)
+    history.replaceState(null, '', location.pathname)
+  }
+
+  void initAuth()
+  startSyncLoop()
+  void onNotificationTap(() => void syncNow({ full: false }))
+
+  // The apps get notifications natively (not from a service worker) and update through the store.
+  if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative()) {
+    window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'))
+  }
+
+  // Preview links (deploy-preview-5--myhomestead…) keep their own accounts' keys and data, apart from the real app.
+  const testCopy = /--/.test(location.hostname) && location.hostname.endsWith('.netlify.app')
+
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      {testCopy && (
+        <div className="test-copy" role="note">
+          Test copy. Not your real household. <a href={HOME}>Go to the real app</a>
+        </div>
+      )}
+      <NewAddressBar />
+      <Root>
+        <App />
+      </Root>
+    </StrictMode>,
+  )
 }
-
-void initAuth()
-startSyncLoop()
-void onNotificationTap(() => void syncNow({ full: false }))
-
-// The apps get notifications natively (not from a service worker) and update through the store.
-if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative()) {
-  window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'))
-}
-
-// Preview links (deploy-preview-5--myhomestead…) keep their own accounts' keys and data, apart from the real app.
-const testCopy = /--/.test(location.hostname) && location.hostname.endsWith('.netlify.app')
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    {testCopy && (
-      <div className="test-copy" role="note">
-        Test copy. Not your real household. <a href="https://myhomestead.netlify.app/">Go to the real app</a>
-      </div>
-    )}
-    <Root>
-      <App />
-    </Root>
-  </StrictMode>,
-)
