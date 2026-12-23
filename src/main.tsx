@@ -22,8 +22,14 @@ if (moveTo) location.replace(moveTo)
 else start()
 
 function start() {
-  // Netlify floats its own bar over the bottom of preview links; leave room for it (see .is-test-copy).
+  // Netlify floats its own bar over the bottom of preview links; .is-test-copy hides it.
   document.documentElement.classList.toggle('is-test-copy', isTestCopy())
+
+  // Two taps to try Face ID on a real phone, without an account. Never on the real app.
+  if ((isTestCopy() || location.hostname === 'localhost') && new URLSearchParams(location.search).has('face-id-test')) {
+    void import('./components/FaceIdTest').then(({ FaceIdTest }) => createRoot(document.getElementById('root')!).render(<FaceIdTest />))
+    return
+  }
 
   // Invite links look like /?join=ABCD2345. Remember the code, then tidy the URL.
   const params = new URLSearchParams(location.search)

@@ -78,10 +78,10 @@ const NOT_ABLE = 'This device can’t unlock the app that way yet. Use a recover
 function plain(e: unknown): Error {
   const err = e as { name?: string; code?: string; message?: string }
   const kind = err.code || err.name
-  if (kind === 'NotAllowedError' || kind === 'AbortError') return new Error('That was cancelled or timed out. Try again when you’re ready.')
-  if (kind === 'InvalidStateError') return new Error('It’s already set up on this device.')
-  if (kind === 'NotSupportedError' || kind === 'SecurityError') return new Error(NOT_ABLE)
-  return new Error(err.message || 'That didn’t work. Try again.')
+  if (kind === 'NotAllowedError' || kind === 'AbortError') return new Error('That was cancelled or timed out. Try again when you’re ready.', { cause: e })
+  if (kind === 'InvalidStateError') return new Error('It’s already set up on this device.', { cause: e })
+  if (kind === 'NotSupportedError' || kind === 'SecurityError') return new Error(NOT_ABLE, { cause: e })
+  return new Error(err.message || 'That didn’t work. Try again.', { cause: e })
 }
 
 const firstPrf = (c: PublicKeyCredential) => {

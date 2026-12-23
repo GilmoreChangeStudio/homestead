@@ -1802,10 +1802,14 @@ textarea.input.mono {
   font-size: 13px;
   text-align: center;
 }
-/* The bar above and Netlify's floating bar below both take room from a full-height screen. */
+/* The bar above takes room from a full-height screen. */
 .is-test-copy .onboard {
   min-height: calc(100dvh - 32px - env(safe-area-inset-top));
-  padding-bottom: calc(110px + var(--safe-b));
+}
+/* Netlify adds its own "Collaborate" bar to preview pages, over our bottom buttons. The app only ever uses #root. */
+.is-test-copy body > :not(#root),
+.is-test-copy > :not(head, body) {
+  display: none !important;
 }
 .test-copy a {
   color: #fff;
