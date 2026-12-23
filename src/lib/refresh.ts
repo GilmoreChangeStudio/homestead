@@ -9,7 +9,9 @@ async function newVersionAvailable(): Promise<boolean> {
   // The iPhone/Android apps update through the store, not by reloading.
   if (isNative()) return false
   try {
-    const html = await (await fetch('/', { cache: 'no-store' })).text()
+    // The service worker answers a plain '/' with its saved copy, which is always this same version.
+    // An address it hasn't seen goes to the network.
+    const html = await (await fetch(`/?fresh=${Date.now()}`, { cache: 'no-store' })).text()
     const live = html.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/)?.[1]
     const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src')
     return !!live && !!mine && live !== mine
