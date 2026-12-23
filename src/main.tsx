@@ -5,13 +5,9 @@ import { Root } from './components/Account'
 import { PENDING_JOIN } from './components/Household'
 import { initAuth, PENDING_JOIN_KEY, startSyncLoop, syncNow } from './lib/sync'
 import { onNotificationTap } from './lib/nativePush'
-<<<<<<< HEAD
 import { isNative, isTestCopy, setUpNative } from './lib/native'
-=======
-import { isNative, setUpNative } from './lib/native'
 import { applyNight, getLook, isNight } from './lib/night'
 import { store } from './lib/store'
->>>>>>> origin/main
 import './styles.css'
 
 // In the iPhone/Android app: cookies, server address and opened links. Must run before Identity starts.
