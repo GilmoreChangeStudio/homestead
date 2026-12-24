@@ -9,12 +9,13 @@ const Triangle = () => (
   </svg>
 )
 
-/** The line at the top of Today for as long as an alert is on. */
-export function AlertBar({ alerts, timeZone, onOpen }: { alerts: WeatherAlert[]; timeZone?: string; onOpen: () => void }) {
+/** The line at the top of Today for as long as an alert is on. Once you've seen it, it shrinks to one line (except the life-threatening ones). */
+export function AlertBar({ alerts, small, timeZone, onOpen }: { alerts: WeatherAlert[]; small?: boolean; timeZone?: string; onOpen: () => void }) {
   const top = alerts[0]
   if (!top) return null
+  const slim = small && !top.extreme
   return (
-    <button className={`alert-bar ${top.level}`} onClick={onOpen}>
+    <button className={`alert-bar ${top.level}${slim ? ' small' : ''}`} onClick={onOpen}>
       <Triangle />
       <span>
         <b>{top.event}</b>
@@ -23,7 +24,7 @@ export function AlertBar({ alerts, timeZone, onOpen }: { alerts: WeatherAlert[];
           {alerts.length > 1 && `, plus ${alerts.length - 1} more`}
         </span>
       </span>
-      <i>Details</i>
+      {slim ? <span className="go" aria-hidden>›</span> : <i>Details</i>}
     </button>
   )
 }
@@ -67,7 +68,7 @@ export function AlertPopup({
     <Sheet title={list.length > 1 ? `${list.length} weather alerts` : 'Weather alert'} onClose={close}>
       <div className="alerts">
         {list.map((a, i) => (
-          <Alert key={a.key} alert={a} timeZone={timeZone} startOpen={i === 0} />
+          <Alert key={a.key} alert={a} timeZone={timeZone} startOpen={i === 0 && a.extreme} />
         ))}
       </div>
       <button className="btn block" onClick={close}>
@@ -81,6 +82,7 @@ export function AlertPopup({
 }
 
 function Alert({ alert: a, timeZone, startOpen }: { alert: WeatherAlert; timeZone?: string; startOpen: boolean }) {
+  const todo = alertParts(a.instruction)[0]?.text
   return (
     <details className={`alert ${a.level}`} open={startOpen}>
       <summary>
@@ -88,6 +90,8 @@ function Alert({ alert: a, timeZone, startOpen }: { alert: WeatherAlert; timeZon
         <span>
           <b>{a.event}</b>
           <span>{whenLine(a, new Date(), timeZone)}</span>
+          {todo && <span className="alert-tip">{todo}</span>}
+          <span className="alert-more" />
         </span>
       </summary>
       {a.instruction && (
