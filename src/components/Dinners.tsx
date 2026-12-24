@@ -9,6 +9,7 @@ import { live, store, uid, useStore } from '../lib/store'
 import type { HomeEvent, Meal } from '../shared/model'
 import { IDEA_TAGS, moodFor, notLately, suggestIdeas, type Idea, type IdeaTag } from '../lib/ideas'
 import { useForecast } from '../lib/useForecast'
+import { WeatherCredit } from './WeatherCredit'
 import { allAhead, breakIdOf, kindEmoji, onDay } from '../lib/events'
 import { formatTime } from '../lib/day'
 import { RecipeShop, ShopSheet } from './Shopping'
@@ -669,6 +670,7 @@ function IdeasCard({ week }: { week: string[] }) {
         <div className="empty">You’ve saved every idea in this group. Nice.</div>
       )}
       {open && <IdeaSheet item={open} week={week} onClose={() => setOpen(null)} />}
+      {mood !== 'mild' && <WeatherCredit note="The order is ours, based on it." />}
     </section>
   )
 }

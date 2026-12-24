@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0987BEF7B9406A4578196717 /* HomesteadKeysPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1328A100507A55C5968832D9 /* HomesteadKeysPlugin.swift */; };
 		0987BEF7B9406A4578196718 /* HomesteadPasskeyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1328A100507A55C5968832DA /* HomesteadPasskeyPlugin.swift */; };
+		4C1D8E52A7F34B60915EC2D7 /* HomesteadWeatherPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E92B3F04D1A4C8586B0A3F1 /* HomesteadWeatherPlugin.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
@@ -56,6 +57,7 @@
 		0F3073AFA53E54B4FAA572D2 /* NotificationService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		1328A100507A55C5968832D9 /* HomesteadKeysPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomesteadKeysPlugin.swift; sourceTree = "<group>"; };
 		1328A100507A55C5968832DA /* HomesteadPasskeyPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomesteadPasskeyPlugin.swift; sourceTree = "<group>"; };
+		7E92B3F04D1A4C8586B0A3F1 /* HomesteadWeatherPlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomesteadWeatherPlugin.swift; sourceTree = "<group>"; };
 		19BE7A38C14D73AFF8304616 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
@@ -152,6 +154,7 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 				1328A100507A55C5968832D9 /* HomesteadKeysPlugin.swift */,
 				1328A100507A55C5968832DA /* HomesteadPasskeyPlugin.swift */,
+				7E92B3F04D1A4C8586B0A3F1 /* HomesteadWeatherPlugin.swift */,
 				C6C683A2E54DEB5A47DB2E70 /* HomesteadViewController.swift */,
 				A7DEC6EF5E5350BDBD817CD8 /* App.entitlements */,
 			);
@@ -288,6 +291,7 @@
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				0987BEF7B9406A4578196717 /* HomesteadKeysPlugin.swift in Sources */,
 				0987BEF7B9406A4578196718 /* HomesteadPasskeyPlugin.swift in Sources */,
+				4C1D8E52A7F34B60915EC2D7 /* HomesteadWeatherPlugin.swift in Sources */,
 				E85D66C908B9CDA532BE91D7 /* HomesteadViewController.swift in Sources */,
 				9664E24B1F9D087D3ED9AB30 /* RingStore.swift in Sources */,
 			);
