@@ -438,6 +438,17 @@ textarea.input {
   min-width: 0;
   width: 100%;
 }
+/* iPhone draws date and time boxes as its own buttons, with the padding added outside
+   the width. They came out 31px too wide and let the whole sheet slide sideways. */
+.input[type='date'],
+.input[type='time'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 48px; /* an empty one would otherwise collapse on iPhone */
+}
+.input::-webkit-date-and-time-value {
+  text-align: left;
+}
 .input:focus,
 .add input:focus {
   border-color: var(--accent);
@@ -627,6 +638,7 @@ textarea.input {
   padding: 0 18px calc(20px + var(--safe-b));
   animation: up 0.25s cubic-bezier(0.2, 0.9, 0.3, 1);
   max-height: 92dvh;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -706,6 +718,7 @@ textarea.input {
 /* ---------- Forms / onboarding ---------- */
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   margin-bottom: 12px;
 }
@@ -1066,11 +1079,12 @@ textarea.input {
 }
 .times {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .times label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
