@@ -177,6 +177,7 @@ export async function initKeys(userId: string) {
     if (!vault) return set({ status: 'setup' })
     if (saved && (await unlock(userId, saved, vault))) {
       const code = await local.get<string>(codeKey(userId))
+      void settleRefused(userId)
       return set(code ? { status: 'confirm', code } : { status: 'ready' })
     }
     set({ status: 'phone' })
@@ -201,8 +202,7 @@ const sealForPasskey = async (userId: string, s: Uint8Array, p: { id: string; sy
 // one made on an iPhone can answer differently on a Mac (developer.apple.com/forums/thread/822523).
 // Each device does stick to its own answer. So once such a device is in some
 // other way, we seal the account secret for its answer too, next to the first.
-const DIFFERENT = () =>
-  `${unlockName().replace(/^a /, 'Your ')} answers differently here than on the device you set it up on.`
+const DIFFERENT = () => `${unlockName().replace(/^a p/, 'Your p')} isn’t set up on this device yet.`
 
 /** This device's answer, when it opened nothing. Only in memory, until they're let in another way. */
 let unmatched: ({ userId: string; id: string } & Answer) | null = null
@@ -220,13 +220,31 @@ async function openBoxes(userId: string, id: string, boxes: Boxes[], answer: Ans
   return null
 }
 
+const opensWith = async (userId: string, rec: PasskeyRecord, answer: Answer) => {
+  const boxes = [rec, ...(rec.more ?? [])]
+  return (await openBoxes(userId, rec.id, boxes, answer, 'box')) ?? openBoxes(userId, rec.id, boxes, answer, 'box2')
+}
+
+/** Their passkey didn't open anything here. It will, once they're in some other way. */
+export const passkeyRefused = () => !!unmatched && unmatched.userId === state.userId
+
+/** This device just got its keys. If their passkey was refused here first, make it work from now on. */
+async function settleRefused(userId: string) {
+  const answer = unmatched
+  if (answer?.userId !== userId) return
+  await sealForThisDevice(answer).then(
+    () => (unmatched = null),
+    () => undefined, // no connection, say: Household > Getting back in still offers it
+  )
+}
+
 /** Make this device's answer open the account too. False if it already did. */
 async function sealForThisDevice(answer: { id: string } & Answer): Promise<boolean> {
   const userId = state.userId!
   const vault = await fetchVault()
   const rec = vault?.passkeys?.find((p) => p.id === answer.id)
   if (!secret || !vault || !rec) throw new Error('That one isn’t in use for this account any more.')
-  if (await openBoxes(userId, rec.id, [rec, ...(rec.more ?? [])], answer, 'box')) return false
+  if (await opensWith(userId, rec, answer)) return false
   const passkey = await sealForPasskey(userId, secret, { ...answer, synced: rec.synced })
   noteVault((await api<{ vault: VaultRecord }>('/api/family/passkey-add', { passkey, also: true, fp: vault.fp })).vault)
   return true
@@ -305,10 +323,7 @@ export const endOffer = () => state.status === 'offer' && set({ status: 'ready' 
 /** This phone was just let in. If a passkey would save them doing that again, offer one first. */
 async function letIn(userId: string, s: Uint8Array) {
   await local.set(secretKey(userId), s)
-  // They tried their passkey first and it didn't fit: now it can.
-  const answer = unmatched
-  unmatched = null
-  if (answer?.userId === userId) await sealForThisDevice(answer).catch(() => undefined)
+  await settleRefused(userId)
   set({ status: !state.passkeys.length && (await passkeysHere()) ? 'offer' : 'ready' })
 }
 
@@ -321,10 +336,10 @@ export async function restoreWithPasskey(): Promise<boolean> {
   const vault = await fetchVault()
   const rec = vault?.passkeys?.find((p) => p.id === id)
   if (!vault || !rec) return false
-  const s = await openBoxes(userId, id, [rec, ...(rec.more ?? [])], answer, 'box')
+  const s = await opensWith(userId, rec, answer)
   if (!s) {
     unmatched = { userId, ...answer }
-    throw new Error(`${DIFFERENT()} Use another way below this once, and it will work here from then on.`)
+    throw new OtherAnswer(DIFFERENT())
   }
   if (!(await unlock(userId, s, vault))) return false
   await local.set(secretKey(userId), s)
@@ -392,7 +407,14 @@ export async function loginWithPasskey(begin: (s: FaceSession) => void) {
     }
     s = await openBoxes(userId, id, boxes, answer, 'box')
   }
-  if (!s) throw new OtherAnswer(`${DIFFERENT()} Log in with your email this time.`)
+  if (!s) {
+    unmatched = { ...answer, userId }
+    noteLastUser(userId)
+    // Logged out, but never signed out: this device still has the key, so the passkey only has to say who it is.
+    const saved = await local.get<Uint8Array>(secretKey(userId))
+    if (saved && (await openWith(saved, start.privEnc, privAad(userId)).catch(() => null))) s = saved
+  }
+  if (!s) throw new OtherAnswer(`${DIFFERENT()} Log in with your email this once, and we’ll set it up here for next time.`)
   const nonce = await openFrom(await openWith(s, start.privEnc, privAad(userId)), start.ask, `login:${userId}`)
   const session = await api<FaceSession>('/api/login/finish', { userId, nonce: b64(nonce) })
   if (session.user.id !== userId) throw new Error('That didn’t match. Try again.')

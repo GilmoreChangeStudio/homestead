@@ -1033,9 +1033,10 @@ describe('getting back in with a passkey', () => {
     apple.differs = 'mac'
     const mac = await phone('james', 'James')
     await on(mac, async ({ sync, keys }) => {
-      await expect(sync.signInWithFace()).rejects.toThrow(/Log in with your email/)
+      await expect(sync.signInWithFace()).rejects.toThrow(/isn’t set up on this device yet. Log in with your email/)
       await sync.signIn('james@test', 'pw')
-      await expect(keys.restoreWithPasskey()).rejects.toThrow(/this once/)
+      expect(keys.keysState().status).toBe('phone')
+      expect(keys.passkeyRefused()).toBe(true) // so the screen doesn't ask for it again
       expect(await keys.restoreWithCode(code)).toBe(true)
       expect(keys.keysState().status).toBe('ready')
     })
@@ -1070,6 +1071,48 @@ describe('getting back in with a passkey', () => {
       apple.differs = d
       await opens()
     }
+  })
+
+  it('logs in and fixes itself where it was refused, if the device was only logged out', async () => {
+    const apple = new PasskeyAccount()
+    holdPasskeys(apple)
+    const iphone = await phone('james', 'James')
+    let code = ''
+    await on(iphone, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+      code = (await import('../src/lib/crypto')).newRecoveryCode()
+      await keys.saveNewCode(code)
+    })
+    apple.differs = 'mac'
+    const mac = await phone('james', 'James')
+    await on(mac, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithCode(code)).toBe(true)
+    })
+    expect(vault().passkeys[0].more).toBeUndefined()
+    // The login ran out. Nobody signed out, so the keys are still there.
+    await restart(mac)
+    await on(mac, async ({ sync, keys }) => {
+      env.user = null
+      await sync.signInWithFace()
+      expect(keys.keysState().status).toBe('ready')
+      await vi.waitFor(() => expect(vault().passkeys[0].more).toHaveLength(1))
+    })
+    // So it also works after a real sign-out, with nothing left on the device.
+    const wiped = await phone('james', 'James')
+    await on(wiped, async ({ sync, keys }) => {
+      env.user = null
+      await sync.signInWithFace()
+      expect(keys.keysState().status).toBe('ready')
+    })
+    // Someone else's saved key on the device is no help.
+    apple.differs = 'other'
+    const other = await phone('james', 'James')
+    await on(other, async ({ sync }) => {
+      env.user = null
+      await expect(sync.signInWithFace()).rejects.toThrow(/Log in with your email/)
+    })
   })
 
   it('never lets a Mac\'s answer replace the box an older iPhone passkey opens', async () => {

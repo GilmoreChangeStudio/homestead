@@ -11,6 +11,8 @@ import {
   endOffer,
   initKeys,
   newPasskey,
+  OtherAnswer,
+  passkeyRefused,
   removePasskey,
   restoreWithCode,
   restoreWithPasskey,
@@ -386,7 +388,9 @@ function SaveCode({ code, title, onSaved }: { code: string; title?: ReactNode; o
 function LetPhoneIn() {
   const { passkeys, hasCode } = useKeys()
   const here = usePasskeysHere()
-  const quick = !!here && passkeys.length > 0
+  // Refused once here: asking again won't help until they're in another way.
+  const refused = passkeyRefused()
+  const quick = !!here && passkeys.length > 0 && !refused
   const [mode, setMode] = useState<'choose' | 'pair' | 'code' | 'over'>('choose')
   const [busy, setBusy] = useState(false)
   useNewestOnReturn(mode === 'choose' && !busy)
@@ -402,6 +406,7 @@ function LetPhoneIn() {
             <h1>Let this device in</h1>
             <p className="lead">
               Your household’s lists are locked, so this {isNative() ? 'app' : 'device'} needs your key.{' '}
+              {refused && `${unlockName().replace(/^a p/, 'Your p')} isn’t set up on this device yet. Get in another way this once, and we’ll set it up for next time. `}
               {quick
                 ? `Use ${unlockName()} to open them.`
                 : `${hasCode ? 'Type your recovery code, or approve' : 'Approve'} it from anywhere you’re already signed in${isNative() ? ', like your computer or The Homestead in Safari on this phone' : ''}.`}
@@ -420,7 +425,7 @@ function LetPhoneIn() {
                     if (await restoreWithPasskey()) return void syncNow({ full: true })
                     setErr('That one doesn’t open this account any more. Use another way below.')
                   } catch (e) {
-                    setErr((e as Error).message)
+                    if (!(e instanceof OtherAnswer)) setErr((e as Error).message)
                   }
                   setBusy(false)
                 }}

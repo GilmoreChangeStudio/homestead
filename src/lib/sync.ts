@@ -1,5 +1,6 @@
 import * as identity from '@netlify/identity'
-import { faceLogin, forgetFaceLogin, forgetSignIn, keepFaceLogin, keepSignedIn, loginToken, rememberEmail, restoreSignIn } from './session'
+import { isNative } from './native'
+import { faceLogin, forgetFaceLogin, forgetSignIn, hasSpareSignIn, keepFaceLogin, keepSignedIn, loginToken, rememberEmail, restoreSignIn, shareRefreshes } from './session'
 import { useSyncExternalStore } from 'react'
 import type { FamilyDoc, HelperSection, HouseholdData, Role } from '../shared/model'
 import type { KeyView, Wrap } from '../shared/envelope'
@@ -62,6 +63,8 @@ export const useAuth = () =>
   )
 
 export async function initAuth() {
+  // The apps have only one page, and their own networking.
+  if (!isNative()) shareRefreshes()
   // A reset link looks like /#recovery_token=…; note it before handling clears the hash.
   const fromReset = /recovery_token=/.test(location.hash)
   try {
@@ -85,8 +88,10 @@ export async function initAuth() {
   keepSignedIn()
   setAuth({ ready: true, user })
   identity.onAuthChange((event, u) => {
-    if (event === 'logout') forgetSignIn()
-    else keepSignedIn()
+    // Another tab's refresh failed and Identity wiped the saved login. Nobody signed out, so put it back;
+    // if it really is over, the server says so on the next call.
+    if (event === 'logout' && hasSpareSignIn()) return restoreSignIn()
+    if (event !== 'logout') keepSignedIn()
     setAuth({ user: u ?? faceLogin()?.user ?? null })
   })
   // Phones may close the app without warning once it's in the background.
