@@ -18,7 +18,7 @@ import { ComingUpCard } from './ComingUp'
 import { ChangesCard } from './Notify'
 import { ago, useFlash, useLatestFromOthers } from './live'
 import { AuthSheet } from './Household'
-import { MeButton } from './PageHead'
+import { SettingsButton } from './PageHead'
 import { MovedCard } from './Moved'
 import { PasskeyNudge } from './Keys'
 import { eventLine, kindEmoji } from '../lib/events'
@@ -109,10 +109,10 @@ export function Today({ go, alertBar }: { go: Go; alertBar?: ReactNode }) {
           {user && (
             <span className={`sync-dot ${sync}`} aria-live="polite">
               <i />
-              {sync === 'syncing' ? 'Syncing' : sync === 'offline' ? 'Offline' : sync === 'error' ? 'Not synced' : 'Synced'}
+              {sync === 'syncing' ? 'Syncing' : sync === 'offline' ? 'Offline' : sync === 'error' ? 'Not synced' : <span className="sr-only">Synced</span>}
             </span>
           )}
-          <MeButton go={go} />
+          <SettingsButton go={go} />
         </span>
       </header>
 
@@ -236,7 +236,7 @@ function nextUp(now: Date, settings: Settings, eventsMap?: Record<string, HomeEv
 }
 
 function weatherDek(forecast: Forecast | null, units: 'F' | 'C', tomorrow: boolean, error: string | null, hasPlace: boolean) {
-  if (!hasPlace) return 'Set your town in Household to get the forecast and what to wear.'
+  if (!hasPlace) return 'Set your town in Settings to get the forecast and what to wear.'
   if (!forecast) return error ?? 'Checking the sky…'
   if (tomorrow) {
     const d = forecast.tomorrow
@@ -875,7 +875,7 @@ function ShareNudge({ go }: { go: Go }) {
         <button className="btn ghost" onClick={() => snooze(14)}>
           Not now
         </button>
-        <button className="btn block" onClick={() => go('home')}>
+        <button className="btn block" onClick={() => go('home', 'people')}>
           Set up sharing
         </button>
       </div>

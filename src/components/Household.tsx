@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { live, store, uid, useStore } from '../lib/store'
+import { useEffect, useState } from 'react'
+import { useStore } from '../lib/store'
 import {
   createFamily,
   createInvite,
@@ -8,7 +8,6 @@ import {
   requestReset,
   signInWithFace,
   signIn,
-  signOut,
   signUp,
   syncNow,
   removeMember,
@@ -23,226 +22,14 @@ import { passkeysHere, unlockName, wasCancelled } from '../lib/passkey'
 import { lastEmail } from '../lib/session'
 import { roleOf } from '../shared/access'
 import { HELPER_SECTIONS, type HelperSection, type Member, type Role } from '../shared/model'
-import type { Kid } from '../shared/model'
-import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
-import { BreakList } from './Breaks'
-import { PrivacySheet } from './Privacy'
-import { DeleteAccountButton } from './DeleteAccount'
-import { NotificationsCard } from './Notify'
-import { scheduleOf } from '../lib/day'
-import { setLook, useLook, type Look } from '../lib/night'
-import type { Schedule } from '../shared/model'
-import { Check, Switch } from './ui'
-import { Sheet } from './ui'
-import { LockCard, LostPhoneSheet, memberKeyNote, WaysBackCard } from './Keys'
-import { isNative, shareSheet, siteOrigin } from '../lib/native'
+import { Check, Sheet } from './ui'
+import { LostPhoneSheet, memberKeyNote } from './Keys'
+import { shareSheet, siteOrigin } from '../lib/native'
 
 export const PENDING_JOIN = 'hs:join'
 
-export function Household({ focus }: { focus?: string }) {
-  const settings = useStore((s) => s.settings)
-  const kidsMap = useStore((s) => s.kids)
-  const kids = useMemo(() => live(kidsMap).sort((a, b) => a.name.localeCompare(b.name)), [kidsMap])
-  const [editing, setEditing] = useState<Kid | 'new' | null>(focus === 'kids' && kids.length === 0 ? 'new' : null)
-  const [placeOpen, setPlaceOpen] = useState(focus === 'place')
-  const [privacy, setPrivacy] = useState(false)
-  const access = useAccess()
-
-  return (
-    <div className="page">
-      <h1 className="page-title">Household</h1>
-
-      <Sharing />
-      <NotificationsCard />
-      <WaysBackCard />
-
-      {access.outfits && (
-      <section className="card">
-        <div className="card-head">
-          <h2>Kids</h2>
-          {access.manage && (
-            <button className="link" onClick={() => setEditing('new')}>
-              + Add
-            </button>
-          )}
-        </div>
-        {kids.length === 0 && (
-          <div className="empty">Optional. Add one to get an outfit pick for each kid. A nickname and an age range is all it takes.</div>
-        )}
-        <ul className="rows">
-          {kids.map((k) => (
-            <li key={k.id} className="row" onClick={() => access.manage && setEditing(k)} style={{ cursor: access.manage ? 'pointer' : undefined }}>
-              <span className="avatar" style={{ background: k.color }} aria-hidden>
-                {k.name.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="txt">
-                <b>{k.name}</b>
-                <span className="sub">
-                  {AGE_LABELS[k.ageGroup]}
-                  {k.runsCold ? ' · runs cold' : ''}
-                </span>
-              </span>
-              {access.manage && <span className="muted">›</span>}
-            </li>
-          ))}
-        </ul>
-      </section>
-      )}
-
-      {access.manage && <SchoolDays schedule={settings.schedule} />}
-
-      <section className="card">
-        <div className="card-head">
-          <h2>Weather</h2>
-        </div>
-        <div className="toggle" style={{ paddingTop: 0 }}>
-          <span>
-            📍 {settings.place?.name ?? <span className="muted">No location set</span>}
-          </span>
-          {access.manage && (
-            <button className="btn small ghost" onClick={() => setPlaceOpen(true)}>
-              Change
-            </button>
-          )}
-        </div>
-        <div className="toggle">
-          <span>Temperature</span>
-          <div className="seg" role="group" aria-label="Units">
-            <button aria-pressed={settings.units === 'F'} onClick={() => store.updateSettings({ units: 'F' })}>
-              °F
-            </button>
-            <button aria-pressed={settings.units === 'C'} onClick={() => store.updateSettings({ units: 'C' })}>
-              °C
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <LightAndDark />
-
-      <div style={{ textAlign: 'center', margin: '4px 0 24px' }}>
-        <button className="textlink" onClick={() => setPrivacy(true)}>
-          🔒 What we keep and why
-        </button>
-        <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>
-          Forecasts by Apple Weather. Town search by Open-Meteo.com. Alerts by the National Weather Service (US only).
-        </p>
-      </div>
-      {privacy && <PrivacySheet onClose={() => setPrivacy(false)} />}
-
-      {editing && (
-        <Sheet title={editing === 'new' ? 'Add a kid' : `Edit ${editing.name}`} onClose={() => setEditing(null)}>
-          <KidEditor
-            kid={editing === 'new' ? undefined : editing}
-            index={kids.length}
-            onSave={(k) => {
-              store.upsert('kids', { ...k, id: k.id ?? uid(), updatedAt: editing === 'new' ? 0 : editing.updatedAt })
-              setEditing(null)
-            }}
-            onDelete={
-              editing === 'new'
-                ? undefined
-                : () => {
-                    store.remove('kids', editing.id)
-                    setEditing(null)
-                  }
-            }
-          />
-        </Sheet>
-      )}
-      {placeOpen && (
-        <Sheet title="Where do you live?" onClose={() => setPlaceOpen(false)}>
-          <PlacePicker
-            value={settings.place}
-            onPick={(p) => {
-              store.updateSettings({ place: p })
-              setPlaceOpen(false)
-            }}
-          />
-        </Sheet>
-      )}
-    </div>
-  )
-}
-
-const LOOKS: { id: Look; label: string; what: string }[] = [
-  { id: 'auto', label: 'Day & night', what: 'Light during the day, then dark in the evening until 5 AM.' },
-  { id: 'light', label: 'Always light', what: 'Light all day and all night.' },
-  { id: 'dark', label: 'Always dark', what: 'Dark all day and all night.' },
-]
-
-function LightAndDark() {
-  const look = useLook()
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Light and dark</h2>
-      </div>
-      <div className="pills" role="group" aria-label="Light and dark">
-        {LOOKS.map((l) => (
-          <button key={l.id} aria-pressed={look === l.id} onClick={() => setLook(l.id)}>
-            {l.label}
-          </button>
-        ))}
-      </div>
-      <p className="muted" style={{ margin: '12px 0 0', fontSize: 14 }}>
-        {LOOKS.find((l) => l.id === look)!.what} Only changes this device.
-      </p>
-    </section>
-  )
-}
-
-const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-
-function SchoolDays({ schedule }: { schedule?: Schedule }) {
-  const s = scheduleOf(schedule)
-  const save = (patch: Partial<Schedule>) => store.updateSettings({ schedule: { ...s, ...patch } })
-  return (
-    <section className="card">
-      <div className="card-head">
-        <h2>School days</h2>
-        <Switch on={s.enabled} onChange={(enabled) => save({ enabled })} label="Use a school schedule" />
-      </div>
-      {!s.enabled ? (
-        <p className="empty" style={{ margin: 0 }}>
-          Off. Today follows a simple morning, midday and evening rhythm.
-        </p>
-      ) : (
-        <>
-          <p className="muted" style={{ margin: '0 0 12px', fontSize: 14 }}>
-            Today switches to a pickup view in the afternoon, and weather alerts land at your real times. We never ask which school.
-          </p>
-          <div className="days" role="group" aria-label="School days">
-            {DAY_LETTERS.map((d, i) => (
-              <button
-                key={i}
-                aria-label={DAY_NAMES[i]}
-                aria-pressed={s.days.includes(i)}
-                onClick={() => save({ days: s.days.includes(i) ? s.days.filter((x) => x !== i) : [...s.days, i].sort() })}
-              >
-                {d}
-              </button>
-            ))}
-          </div>
-          <div className="times">
-            <label>
-              <span className="label">Drop-off</span>
-              <input className="input" type="time" value={s.dropoff} onChange={(e) => e.target.value && save({ dropoff: e.target.value })} />
-            </label>
-            <label>
-              <span className="label">Pickup</span>
-              <input className="input" type="time" value={s.pickup} onChange={(e) => e.target.value && save({ pickup: e.target.value })} />
-            </label>
-          </div>
-          <BreakList schedule={s} />
-        </>
-      )}
-    </section>
-  )
-}
-
-function Sharing() {
+/** Setting up sharing: an account, then a household, then who's in it. */
+export function Sharing() {
   const { user, ready, available } = useAuth()
   const family = useStore((s) => s.family)
   const [authOpen, setAuthOpen] = useState(false)
@@ -325,45 +112,7 @@ function SetupHousehold() {
         </button>
       </div>
       {err && <p className="error">{err}</p>}
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <SignOutButton />
-        <DeleteAccountButton disabled={busy} />
-      </div>
     </section>
-  )
-}
-
-/** Saves before signing out, and warns if some edits couldn't be saved. */
-function SignOutButton() {
-  const [busy, setBusy] = useState(false)
-  const [unsaved, setUnsaved] = useState(0)
-  const go = async (force = false) => {
-    setBusy(true)
-    const r = await signOut({ force }).catch(() => ({ unsaved: 0 }))
-    setBusy(false)
-    setUnsaved(r.unsaved)
-  }
-  const n = unsaved === 1 ? '1 change' : `${unsaved} changes`
-  return (
-    <>
-      <button className="textlink" style={{ paddingLeft: 0 }} disabled={busy} onClick={() => void go()}>
-        {busy ? 'Saving…' : 'Sign out'}
-      </button>
-      {unsaved > 0 && (
-        <Sheet title="Not saved yet" onClose={() => setUnsaved(0)}>
-          <p>
-            {n} on this device {unsaved === 1 ? 'hasn’t' : 'haven’t'} reached your household yet. You may be offline. Signing out
-            clears this device, so {unsaved === 1 ? 'it' : 'they'} would be lost.
-          </p>
-          <button className="btn block" disabled={busy} onClick={() => void go()}>
-            {busy ? 'Saving…' : 'Try again'}
-          </button>
-          <button className="btn ghost block" style={{ marginTop: 10 }} disabled={busy} onClick={() => void go(true)}>
-            Sign out anyway
-          </button>
-        </Sheet>
-      )}
-    </>
   )
 }
 
@@ -381,8 +130,6 @@ function Members() {
   const sorted = [...family.members].sort((a, b) => Number(roleOf(a) === 'helper') - Number(roleOf(b) === 'helper') || a.joinedAt - b.joinedAt)
 
   return (
-    <>
-    <LockCard canManage={access.manage} />
     <section className="card">
       <div className="card-head">
         <h2>{family.name || 'Your household'}</h2>
@@ -431,24 +178,15 @@ function Members() {
       )}
       {err && <p className="error">{err}</p>}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}>
-        <SignOutButton />
-        <button className="textlink" style={{ color: 'var(--muted)' }} onClick={() => setConfirmLeave(true)}>
+        <button className="textlink" style={{ paddingLeft: 0, color: 'var(--muted)' }} onClick={() => setConfirmLeave(true)}>
           Leave household
         </button>
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        <DeleteAccountButton />
         {family.encrypted && (
-          <button className="textlink" style={{ color: 'var(--muted)', fontSize: 14 }} onClick={() => setLostPhone(true)}>
+          <button className="textlink" style={{ color: 'var(--muted)' }} onClick={() => setLostPhone(true)}>
             Lost a phone?
           </button>
         )}
       </div>
-      {isNative() && (
-        <p className="muted" style={{ fontSize: 13, margin: '10px 0 0' }}>
-          You’re in the Homestead app, not the website.
-        </p>
-      )}
       {lostPhone && <LostPhoneSheet onClose={() => setLostPhone(false)} />}
       {inviting && <InviteSheet onClose={() => setInviting(false)} />}
       {renaming && <RenameSheet onClose={() => setRenaming(false)} />}
@@ -472,7 +210,6 @@ function Members() {
         </Sheet>
       )}
     </section>
-    </>
   )
 }
 

@@ -59,7 +59,7 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
 
         <h4>Leaving</h4>
         <p>
-          You can leave a household or delete your account at any time from the Household tab. Deleting removes your account right
+          You can leave a household or delete your account at any time in Settings. Deleting removes your account right
           away.
         </p>
         <p>

@@ -49,7 +49,7 @@ export function RemindDetails({ value, onChange, todo }: { value: string; onChan
     <div className="remind">
       <input className="input" type="time" aria-label="Remind at" value={value} onChange={(e) => e.target.value && onChange(e.target.value)} />
       {!access.inFamily ? (
-        <p className="muted hint">Reminders need an account, so they can reach your phone while the app is closed. Set up sharing in Household first. It works for just you, too.</p>
+        <p className="muted hint">Reminders need an account, so they can reach your phone while the app is closed. Set up sharing in Settings first. It works for just you, too.</p>
       ) : (
         <>
           {passed ? (

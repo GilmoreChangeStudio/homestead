@@ -7,7 +7,7 @@ import { disablePush, enablePush, pushSupport, setPref, usePush } from '../lib/p
 import { Switch, todayStr } from './ui'
 import { isNative } from '../lib/native'
 
-// "Since you last looked" on Today, and the notification settings in Household.
+// "Since you last looked" on Today, and Notifications in Settings.
 
 const SEEN = 'homestead:seenAt'
 const PUSH_SNOOZE = 'homestead:pushSnooze'

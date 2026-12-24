@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Household, PENDING_JOIN } from './components/Household'
+import { PENDING_JOIN } from './components/Household'
 import { SaveBar } from './components/Account'
+import { Settings } from './components/Settings'
 import { Lists } from './components/Lists'
 import { Notes } from './components/Notes'
 import { Plan } from './components/Plan'
@@ -50,7 +51,7 @@ export default function App() {
     setSub(s)
     window.scrollTo({ top: 0 })
   }, [])
-  // Logging in from the welcome screen lands on Today (or Household, to finish joining from an invite).
+  // Logging in from the welcome screen lands on Today (or Settings, to finish joining from an invite).
   const signedIn = useCallback(() => {
     store.set({ onboarded: true })
     go(sessionStorage.getItem(PENDING_JOIN) ? 'home' : 'today')
@@ -73,7 +74,7 @@ export default function App() {
     if (user && family && !onboarded) store.set({ onboarded: true })
   }, [user, family, onboarded])
 
-  // Invite links land on the Household tab.
+  // Invite links land on Settings.
   useEffect(() => {
     if (onboarded && sessionStorage.getItem(PENDING_JOIN) && !family) go('home')
   }, [onboarded, family, go])
@@ -112,7 +113,7 @@ export default function App() {
         {tab === 'lists' && <Lists initial={sub} go={go} />}
         {tab === 'plan' && <Plan go={go} />}
         {tab === 'notes' && <Notes go={go} />}
-        {tab === 'home' && <Household focus={sub} />}
+        {tab === 'home' && <Settings focus={sub} go={go} />}
       </div>
 
       <SaveBar />

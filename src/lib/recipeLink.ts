@@ -6,7 +6,7 @@ import { siteName } from './meals'
 export async function ingredientsFromLink(url: string): Promise<string[]> {
   const site = siteName(url)
   const res = await api<{ ingredients?: string[]; problem?: 'address' | 'blocked' | 'none' }>('/api/recipe', { url }).catch((e: { status?: number }) => {
-    if (e.status === 401) throw new Error('Log in from Household first, then try again.')
+    if (e.status === 401) throw new Error('Log in from Settings first, then try again.')
     if (e.status === 429) throw new Error('That’s a lot of recipes at once. Try again in a minute.')
     throw new Error('Couldn’t get online to look. Try again in a bit.')
   })
