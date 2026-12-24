@@ -60,8 +60,13 @@ export function loadPush(force = false) {
       if (nativePushHere()) {
         const permission = await nativePermission()
         nativeBlocked = permission === 'denied'
-        const token = savedDeviceToken()
-        const r = await api<{ prefs: NotifyPrefs; thisDevice: boolean }>('/api/family/push-status', { deviceToken: token ?? undefined })
+        const saved = savedDeviceToken()
+        // Apple gives the phone a new address now and then (a TestFlight build after an Xcode one, a restored
+        // phone). The old one can still look fine to Apple while nothing arrives, so ask for today's each time.
+        const token = saved && permission === 'granted' ? ((await registerDevice().catch(() => null)) ?? saved) : saved
+        let r = await api<{ prefs: NotifyPrefs; thisDevice: boolean }>('/api/family/push-status', { deviceToken: token ?? undefined })
+        if (token && permission === 'granted' && !r.thisDevice)
+          r = await api('/api/family/push-subscribe', { device: { platform: 'ios', token, replaces: saved }, refresh: true, prefs: r.prefs })
         set({ loaded: true, prefs: r.prefs, on: !!token && r.thisDevice && permission === 'granted' })
         return
       }
@@ -148,6 +153,11 @@ export async function setPref(patch: Partial<NotifyPrefs>) {
   } catch {
     /* keep the local choice; it's sent again next time */
   }
+}
+
+/** When the app opens: if notifications are on here, make sure the server has this phone's current address. */
+export const refreshDevice = () => {
+  if (nativePushHere() && savedDeviceToken()) void loadPush(true)
 }
 
 export function usePush(load = true) {
