@@ -444,17 +444,21 @@ async function handle(req: Request, context: Context): Promise<Response> {
 
     case 'push-subscribe': {
       // The iPhone app: an address from Apple instead of a browser subscription.
-      const dev = body.device as { platform?: unknown; token?: unknown } | undefined
+      const dev = body.device as { platform?: unknown; token?: unknown; replaces?: unknown } | undefined
       if (dev && typeof dev === 'object') {
         const token = cleanDeviceToken(dev.token)
         if (!token || dev.platform !== 'ios') return fail('That device can’t receive notifications', 400)
         if (!apnsReady()) return fail('Notifications for the app aren’t switched on yet', 503)
         const rec = await getPush(user.id)
-        const keep = (rec.devices ?? []).filter((d) => d.token !== token)
+        // The same phone with a new address: the old one would swallow notifications.
+        const replaces = cleanDeviceToken(dev.replaces)
+        const keep = (rec.devices ?? []).filter((d) => d.token !== token && d.token !== replaces)
         const added: Device = { platform: 'ios', token, addedAt: Date.now() }
         const devices = [...keep, added].slice(-10)
         const prefs = cleanPrefs(body.prefs, rec.prefs)
         await savePush(user.id, { ...rec, devices, prefs })
+        // The app checking its address as it opens: already on, so nothing to announce.
+        if (body.refresh === true) return json({ prefs, thisDevice: true })
         // Only say "on" once Apple has actually taken a notification for this phone.
         const sent = await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get your to-do reminders, and a heads-up when someone in your household changes something.' }, token)
         if (!sent) {

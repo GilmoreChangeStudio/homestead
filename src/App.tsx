@@ -16,6 +16,7 @@ import { usePullToRefresh } from './lib/refresh'
 import { initKeys, useKeys } from './lib/keys'
 import { useNightMode } from './lib/night'
 import { useAlerts } from './lib/alerts'
+import { refreshDevice } from './lib/push'
 import { AlertBar, AlertPopup } from './components/WeatherAlerts'
 import { KeysGate, PairApproveSheet, ShareKeysSheet } from './components/Keys'
 
@@ -76,6 +77,11 @@ export default function App() {
   useEffect(() => {
     if (onboarded && sessionStorage.getItem(PENDING_JOIN) && !family) go('home')
   }, [onboarded, family, go])
+
+  const userId = user?.id
+  useEffect(() => {
+    if (userId) refreshDevice()
+  }, [userId])
 
   // A signed-in phone sorts out its keys before anything else.
   useEffect(() => {

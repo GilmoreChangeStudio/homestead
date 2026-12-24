@@ -939,6 +939,25 @@ describe('to-do reminders', () => {
     for (let i = 0; i < 3; i++) expect((await open(pushed[i].endpoint === 'ana' ? ana : ben, i))?.title).toBe('Reminder')
   })
 
+  it('an iPhone with a new address from Apple swaps it for the old one, quietly', async () => {
+    const { ana } = await couple()
+    process.env.APNS_KEY_ID = 'x'
+    process.env.APNS_KEY = 'x'
+    const { getPush, savePush } = await import('../netlify/lib/push')
+    const [old, now, other] = ['a', 'b', 'c'].map((c) => c.repeat(64))
+    const dev = (token: string) => ({ platform: 'ios' as const, token, env: 'sandbox' as const, addedAt: 1 })
+    await savePush('ana', { ...(await getPush('ana')), devices: [dev(old), dev(other)] })
+    pushed.length = 0
+    const r = await on(ana, ({ sync }) => sync.api<{ thisDevice: boolean }>('/api/family/push-subscribe', { device: { platform: 'ios', token: now, replaces: old }, refresh: true }))
+    delete process.env.APNS_KEY_ID
+    delete process.env.APNS_KEY
+    expect(r.thisDevice).toBe(true)
+    const devices = (await getPush('ana')).devices!
+    expect(devices.map((d) => d.token)).toEqual([other, now])
+    expect(devices[1].env).toBeUndefined() // so the next send works out which Apple server knows it
+    expect(pushed).toHaveLength(0)
+  })
+
   it('come back after an older app version saves the to-do, without saying it was just added', async () => {
     const { ana, ben, run } = await couple()
     const { minute, ...when } = soon()
