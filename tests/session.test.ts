@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Minimal browser stand-ins: localStorage, document.cookie (records each write) and location.
 const ls = new Map<string, string>()
@@ -16,7 +16,7 @@ Object.assign(globalThis, {
     },
   },
 })
-const { forgetSignIn, keepSignedIn, restoreSignIn } = await import('../src/lib/session')
+const { forgetSignIn, keepSignedIn, restoreSignIn, shareRefreshes } = await import('../src/lib/session')
 
 const login = JSON.stringify({ url: 'https://x/.netlify/identity', token: { access_token: 'AAA', refresh_token: 'RRR' } })
 
@@ -56,5 +56,54 @@ describe('stay signed in', () => {
     forgetSignIn()
     restoreSignIn()
     expect(ls.has('gotrue.user')).toBe(false)
+  })
+})
+
+describe('two tabs open when the login needs renewing', () => {
+  const ask = (tab: { fetch: typeof fetch }, token: string) =>
+    tab.fetch('https://x/.netlify/identity/token', { method: 'POST', body: `grant_type=refresh_token&refresh_token=${token}` })
+  /** Like Identity: each refresh token works once. */
+  const server = () => {
+    const spent = new Set<string>()
+    return vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const used = String(init?.body).split('refresh_token=').at(-1)!
+      if (spent.has(used)) return Response.json({ error: 'invalid_grant' }, { status: 400 })
+      spent.add(used)
+      await new Promise((r) => setTimeout(r, 5))
+      return Response.json({ access_token: `${used}-a`, refresh_token: `${used}2`, expires_in: 3600 })
+    })
+  }
+  beforeEach(() => {
+    ls.clear()
+    ls.set('gotrue.user', login)
+    keepSignedIn()
+    let turn: Promise<unknown> = Promise.resolve()
+    const locks = { request: (_: string, fn: () => Promise<unknown>) => (turn = turn.then(fn, fn)) }
+    Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true })
+  })
+
+  it('renews once and gives both tabs the new login', async () => {
+    const real = server()
+    const tabs = [{ fetch: real as typeof fetch }, { fetch: real as typeof fetch }]
+    tabs.forEach((t) => shareRefreshes(t))
+    const answers = await Promise.all(tabs.map((t) => ask(t, 'RRR')))
+    expect(answers.map((r) => r.status)).toEqual([200, 200])
+    for (const r of answers) expect(await r.json()).toMatchObject({ access_token: 'RRR-a', refresh_token: 'RRR2' })
+    expect(real).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(ls.get('gotrue.user')!).token.refresh_token).toBe('RRR2')
+    expect((await ask(tabs[0], 'RRR2')).status).toBe(200) // and the next one still works
+    expect(real).toHaveBeenCalledTimes(2)
+  })
+
+  it('doesn’t bring back a login they signed out of meanwhile, and leaves other calls alone', async () => {
+    const tab = { fetch: server() as typeof fetch }
+    shareRefreshes(tab)
+    const going = ask(tab, 'RRR')
+    await new Promise((r) => setTimeout(r, 1))
+    forgetSignIn()
+    ls.delete('gotrue.user')
+    await going
+    expect(ls.size).toBe(0)
+    expect((await tab.fetch('https://x/.netlify/identity/token', { method: 'POST', body: 'grant_type=password&username=a' })).status).toBe(200)
   })
 })
