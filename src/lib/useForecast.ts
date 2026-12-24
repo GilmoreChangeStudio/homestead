@@ -3,14 +3,17 @@ import type { Place } from '../shared/model'
 import { fetchForecast, type Forecast } from './weather'
 import { REFRESH_EVENT } from './refresh'
 
-const CACHE = 'homestead:forecast'
+const CACHE = 'homestead:weather'
+const BEFORE_APPLE = 'homestead:forecast' // the last copy from the weather service we used until December 2026
 const FRESH = 30 * 60 * 1000
 
 function cached(place?: Place): Forecast | null {
   if (!place) return null
   try {
     const f = JSON.parse(localStorage.getItem(CACHE) || 'null') as Forecast | null
-    if (f && f.place.lat === place.lat && f.place.lon === place.lon) return f
+    // Yesterday's copy would call yesterday "today", and Apple allows only a short-lived copy anyway.
+    const today = f && new Date(f.fetchedAt).toDateString() === new Date().toDateString()
+    if (f && today && f.place.lat === place.lat && f.place.lon === place.lon) return f
   } catch {
     /* ignore */
   }
@@ -26,9 +29,8 @@ export function useForecast(place?: Place) {
     let cancelled = false
     const load = async (force = false) => {
       const c = cached(place)
-      if (c) setForecast(c)
-      // Also refetch when the cached copy is from an earlier day.
-      const stale = !c || Date.now() - c.fetchedAt > FRESH || new Date(c.fetchedAt).getDate() !== new Date().getDate()
+      setForecast(c)
+      const stale = !c || Date.now() - c.fetchedAt > FRESH
       if (!force && !stale) return
       try {
         const f = await fetchForecast(place)
@@ -43,6 +45,11 @@ export function useForecast(place?: Place) {
       } catch (e) {
         if (!cancelled) setError((e as Error).message)
       }
+    }
+    try {
+      localStorage.removeItem(BEFORE_APPLE)
+    } catch {
+      /* ignore */
     }
     void load()
     const onVis = () => document.visibilityState === 'visible' && void load()

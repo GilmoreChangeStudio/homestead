@@ -2424,6 +2424,28 @@ textarea.input {
   font-size: 15px;
   color: var(--ink-2);
 }
+.wx-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.wx-credit a {
+  color: inherit;
+  text-decoration: underline;
+}
+/* Apple's own artwork, from weatherkit.apple.com/attribution/en-US. Don't redraw or recolor it. */
+.wx-mark {
+  width: 77px;
+  height: 14px;
+  background: url('/apple-weather/light.png') center / contain no-repeat;
+}
+:root[data-night] .wx-mark {
+  background-image: url('/apple-weather/dark.png');
+}
 .wx-more {
   background: none;
   border: 0;

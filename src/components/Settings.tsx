@@ -330,7 +330,7 @@ function Weather({ startOpen }: { startOpen: boolean }) {
         </div>
       </section>
       <p className="muted" style={{ fontSize: 13, margin: 0 }}>
-        Weather by Open-Meteo.com. Alerts by the National Weather Service (US only).
+        Forecasts by Apple Weather. Town search by Open-Meteo.com. Alerts by the National Weather Service (US only).
       </p>
       {placeOpen && (
         <Sheet title="Where do you live?" onClose={() => setPlaceOpen(false)}>

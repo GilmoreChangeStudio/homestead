@@ -7,7 +7,7 @@ A household's morning at a glance: what the kids should wear for the weather, to
 - **Household sync:** Netlify Function `netlify/functions/api.mts` storing one JSON document per household in Netlify Blobs, merged per item so edits from two phones both survive.
 - **End-to-end encryption:** households are locked on the phone before anything is sent. The server stores sealed items it can't read (see `src/shared/envelope.ts`, `src/lib/crypto.ts`, `src/lib/keys.ts`). Each person opens their account key with a passkey (Face ID and similar, `src/lib/passkey.ts`), a recovery code or both; household keys are sealed to each member's account key.
 - **Previews never touch live data:** functions use the `homestead` Blobs store only on production, and `homestead-preview` everywhere else (`netlify/lib/db.ts`).
-- **Weather:** Open-Meteo (free for non-commercial use; needs a paid plan once the app earns money).
+- **Weather:** Apple Weather (WeatherKit, 500,000 calls a month with the Apple Developer membership). The iPhone app asks Apple itself (`ios/App/App/HomesteadWeatherPlugin.swift`); the website asks through `netlify/functions/weather.mts`, which needs `WEATHERKIT_KEY_ID` and `WEATHERKIT_KEY` in Netlify and must never store or log a place. Apple's mark and source link must stay wherever its data shows (`src/components/WeatherCredit.tsx`). Town search is still Open-Meteo (free for non-commercial use only).
 
 ## Develop
 

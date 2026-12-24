@@ -75,7 +75,7 @@
       <div class="summary">
         <b>The short version</b>
         <ul>
-          <li>Without an account, everything stays on your phone. Nothing comes to us.</li>
+          <li>Without an account, your lists and settings stay on your phone. We never receive them.</li>
           <li>With an account, your household’s lists are stored on our servers so everyone you invite sees the same thing.</li>
           <li>They’re end-to-end encrypted: locked on your phone before they leave it, with keys only your household’s phones hold. We can’t read them.</li>
           <li>We send your town or rough location to weather services to get your forecast and weather alerts, and nothing else goes with it.</li>
@@ -179,12 +179,22 @@
 
       <h2>3. Weather and location</h2>
       <p>
-        To get your forecast, your phone sends the town you typed, or your location rounded to about 1 km if you tap “Use my
-        location”, straight to <a href="https://open-meteo.com/en/terms" rel="noopener">Open-Meteo</a>, a weather service. In
-        the United States, your phone also sends that place, rounded to about 1 km, straight to the
+        Your forecast comes from <a href="https://www.apple.com/legal/privacy/" rel="noopener">Apple Weather</a>. To get it, we use the
+        town you picked, or your location if you tap “Use my location”, rounded to about 1 km.
+      </p>
+      <ul>
+        <li><b>In the iPhone app</b>, your phone asks Apple directly. It doesn’t pass through us.</li>
+        <li><b>On the website</b>, your browser asks our server, which asks Apple and hands back the answer, because Apple only takes
+          signed requests. The request holds the rounded place and its time zone, with no name, account or login, and we don’t save or log the place.
+          Apple sees our server, not you.</li>
+      </ul>
+      <p>
+        When you search for a town, what you type goes from your phone straight to
+        <a href="https://open-meteo.com/en/terms" rel="noopener">Open-Meteo</a>, which finds the place. In the United States, your
+        phone also sends your place, rounded to about 1 km, straight to the
         <a href="https://www.weather.gov/privacy" rel="noopener">National Weather Service</a> to check for weather alerts. Nothing
-        else about you or your household goes with it. Your phone only shares its location if you allow it, and you can type a town
-        instead.
+        else about you or your household goes with any of these. Your phone only shares its location if you allow it, and you can type
+        a town instead.
       </p>
 
       <h2>4. Notifications</h2>
@@ -210,7 +220,7 @@
       <p>We use a small number of service providers, only to run the app:</p>
       <ul>
         <li><b>Netlify</b> hosts the app, stores accounts and household data (in the United States, locked as described in section 2), and sends account emails such as confirmations and password resets.</li>
-        <li><b>Open-Meteo</b> provides the weather, and the <b>National Weather Service</b> (a US government agency) provides weather alerts (section 3).</li>
+        <li><b>Apple</b> provides the forecast, <b>Open-Meteo</b> finds your town when you search for it, and the <b>National Weather Service</b> (a US government agency) provides weather alerts (section 3).</li>
         <li><b>Apple, Google, Mozilla or Microsoft</b> deliver notifications to your phone if you turn them on (section 4).</li>
       </ul>
       <p>

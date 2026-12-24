@@ -10,9 +10,13 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
 
         <h4>Your town</h4>
         <p>
-          We send your town (or a rough location, accurate to about a kilometer) to our weather provider, Open-Meteo, to get your
-          forecast, and in the US to the National Weather Service to check for alerts. Nothing else goes with it, and your phone
-          asks them directly, so it doesn’t pass through us.
+          We use your town (or a rough location, accurate to about a kilometer) to get your forecast from Apple Weather. The iPhone app
+          asks Apple directly. On the website, the question passes through our server, because Apple requires it. It comes without your
+          name or login, and we don’t save it.
+        </p>
+        <p>
+          When you search for a town, what you type goes from your phone to Open-Meteo. In the US, your phone also asks the National
+          Weather Service for alerts. Neither passes through us.
         </p>
 
         <h4>Your kids</h4>

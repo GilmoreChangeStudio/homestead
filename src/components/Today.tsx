@@ -4,6 +4,7 @@ import { headsUp, outfitFor, summarize, type HeadsUp } from '../lib/outfit'
 import { live, store, uid, useStore } from '../lib/store'
 import { useAuth, useMyName, useSyncStatus } from '../lib/sync'
 import { useForecast } from '../lib/useForecast'
+import { WeatherCredit } from './WeatherCredit'
 import { describe, hourLabel, isRainCode, isSnowCode, toUnit, weatherEmoji, type Forecast } from '../lib/weather'
 import type { Kid, Settings, Todo } from '../shared/model'
 import { AssigneeTag } from './Assign'
@@ -412,6 +413,7 @@ function DayWeather({ forecast, settings, units, day, now, go }: { forecast: For
           ))}
         </div>
       )}
+      <WeatherCredit note="Tips and what to wear are ours, based on it." />
     </section>
   )
 }
