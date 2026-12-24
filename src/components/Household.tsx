@@ -24,6 +24,7 @@ import { roleOf } from '../shared/access'
 import { HELPER_SECTIONS, type HelperSection, type Member, type Role } from '../shared/model'
 import type { Kid } from '../shared/model'
 import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
+import { BreakList } from './Breaks'
 import { PrivacySheet } from './Privacy'
 import { DeleteAccountButton } from './DeleteAccount'
 import { NotificationsCard } from './Notify'
@@ -233,6 +234,7 @@ function SchoolDays({ schedule }: { schedule?: Schedule }) {
               <input className="input" type="time" value={s.pickup} onChange={(e) => e.target.value && save({ pickup: e.target.value })} />
             </label>
           </div>
+          <BreakList schedule={s} />
         </>
       )}
     </section>
