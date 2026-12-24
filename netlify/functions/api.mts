@@ -1,4 +1,4 @@
-import { admin, getUser } from '@netlify/identity'
+import { admin } from '@netlify/identity'
 import type { Config, Context } from '@netlify/functions'
 import {
   COLLECTIONS,
@@ -20,9 +20,10 @@ import { activityFrom, type ActivityEntry } from '../../src/shared/activity.ts'
 import { cleanPrefs, cleanSub, getPush, lastDeviceFailure, pushKey, recordActivity, savePush, sendTo, type Device } from '../lib/push.ts'
 import { apnsReady, cleanDeviceToken } from '../lib/apns.ts'
 import { cleanWrap, keyNamesFor, keyViewFor, sanitizeSealed, scopeOf, usesOldKeys, type Wrap } from '../../src/shared/envelope.ts'
+import { callerOf } from '../lib/caller.ts'
 import { withCors } from '../lib/cors.ts'
 import { db } from '../lib/db.ts'
-import { endFaceLogin, endFaceLogins, faceCaller, keepFaceLogin } from '../lib/face-login.ts'
+import { endFaceLogin, endFaceLogins, keepFaceLogin } from '../lib/face-login.ts'
 
 // Household data lives in Netlify Blobs, one JSON document per family.
 // Writes are guarded by ETag (compare-and-swap) and merged per item, so two
@@ -213,36 +214,6 @@ function newCode() {
 async function closeFamily(doc: FamilyDoc) {
   await Promise.all(doc.members.map((m) => db().delete(`users/${m.userId}`)))
   await db().delete(`families/${doc.id}`)
-}
-
-/**
- * Who is calling. A browser on the site sends its login as a cookie, which
- * Netlify reads for us. The apps send it as "Authorization: Bearer"; if Netlify
- * hasn't already read that, ask Identity itself whether the token is good.
- */
-type CallUser = { id: string; email?: string; name?: string; faceKey?: string }
-async function callerOf(req: Request, context: Context): Promise<CallUser | null> {
-  // Logged in with Face ID: our own login, which wins over any leftover cookie.
-  const face = req.headers.get('x-homestead-login')
-  if (face) {
-    const who = await faceCaller(face)
-    return who && { id: who.id, email: who.email, faceKey: who.key }
-  }
-  const user = await getUser()
-  if (user) return user
-  const token = /^Bearer ([A-Za-z0-9._-]{20,4096})$/.exec(req.headers.get('authorization') ?? '')?.[1]
-  if (!token) return null
-  try {
-    const site = context.site?.url || process.env.URL || new URL(req.url).origin
-    const res = await fetch(new URL('/.netlify/identity/user', site), { headers: { authorization: `Bearer ${token}` } })
-    if (!res.ok) return null
-    const u = (await res.json()) as { id?: string; email?: string; user_metadata?: { full_name?: string; name?: string } }
-    if (typeof u.id !== 'string' || !u.id) return null
-    const name = u.user_metadata?.full_name ?? u.user_metadata?.name
-    return { id: u.id, email: u.email, name: typeof name === 'string' ? name : undefined }
-  } catch {
-    return null
-  }
 }
 
 export default async (req: Request, context: Context) => {

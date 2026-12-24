@@ -4,6 +4,7 @@ import { completion, dayPill, laterDays, listOf, moveTo, nextWeekday, REPEAT_LAB
 import { live, store, uid, useStore } from '../lib/store'
 import type { Grocery, Repeat, Todo } from '../shared/model'
 import { addGrocery } from '../lib/groceries'
+import { splitItem } from '../lib/ingredients'
 import { useAccess } from '../lib/access'
 import { PageHead } from './PageHead'
 import type { Go } from './Today'
@@ -608,7 +609,8 @@ function GroceryList() {
                 <li key={g.id} className="row">
                   <Check on={false} label={`Got ${g.name}`} onToggle={() => store.update('groceries', g.id, { checked: true })} />
                   <span className="txt" onClick={() => setMoving(g)} style={{ cursor: 'pointer' }}>
-                    {g.name}
+                    {splitItem(g.name).name}
+                    {splitItem(g.name).amount && <span className="muted amount"> {splitItem(g.name).amount}</span>}
                     {g.staple && <span className="star" aria-label="usual"> ★</span>}
                   </span>
                   <button className="x" aria-label={`Delete ${g.name}`} onClick={() => store.remove('groceries', g.id)}>

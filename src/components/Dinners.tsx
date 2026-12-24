@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useAccess } from '../lib/access'
-import { addGrocery } from '../lib/groceries'
-import { dinnerLabel, mealFits, mealNamed, nextDays, parseIngredients, plannedMeal, recipeOf, safeUrl, shoppingFor, siteName, STARTER_MEALS, type ShoppingLine } from '../lib/meals'
+import { fromRecipeText, parseIngredients } from '../lib/ingredients'
+import { ingredientsFromLink } from '../lib/recipeLink'
+import { dinnerLabel, ingredientsOf, mealFits, mealNamed, nextDays, plannedMeal, recipeOf, safeUrl, shoppingFor, siteName, STARTER_MEALS } from '../lib/meals'
 import { roleOf } from '../shared/access'
 import type { ReactNode } from 'react'
 import { live, store, uid, useStore } from '../lib/store'
@@ -10,7 +11,8 @@ import { IDEA_TAGS, moodFor, notLately, suggestIdeas, type Idea, type IdeaTag } 
 import { useForecast } from '../lib/useForecast'
 import { allAhead, kindEmoji, onDay } from '../lib/events'
 import { formatTime } from '../lib/day'
-import { Check, Sheet, Switch, todayStr } from './ui'
+import { RecipeShop, ShopSheet } from './Shopping'
+import { Sheet, Switch, todayStr } from './ui'
 
 const EMOJIS = ['🍽️', '🌮', '🍝', '🍗', '🍕', '🥢', '🌶️', '🥪', '🥞', '🍔', '🐟', '🥗', '🍲', '🌯', '🍛', '🥩']
 
@@ -56,6 +58,7 @@ export function Dinners({ withEvents = false, between }: { withEvents?: boolean;
   const [editing, setEditing] = useState<EditTarget | null>(null)
   const [reading, setReading] = useState<Meal | null>(null)
   const [shopping, setShopping] = useState(false)
+  const [shopFor, setShopFor] = useState<Meal | null>(null)
 
   const today = todayStr()
   const week = useMemo(() => nextDays(new Date(`${today}T12:00:00`), 7), [today])
@@ -64,6 +67,12 @@ export function Dinners({ withEvents = false, between }: { withEvents?: boolean;
     [mealsMap],
   )
   const toBuy = useMemo(() => shoppingFor(week, plan, mealsMap, groceries).filter((l) => !l.onList), [week, plan, mealsMap, groceries])
+  const needed = toBuy.filter((l) => !l.pantry).length
+  // Planned, with a recipe, but nobody has said what to buy for it yet.
+  const unlisted = useMemo(
+    () => [...new Set(week.map((d) => plannedMeal(d, plan, mealsMap)))].filter((m) => !!m && !ingredientsOf(m).length && recipeOf(m).kind !== 'none') as Meal[],
+    [week, plan, mealsMap],
+  )
   const planned = week.filter((d) => dinnerLabel(d, plan, mealsMap)).length
   const ahead = useMemo(() => (withEvents ? allAhead(eventsMap, today) : []), [withEvents, eventsMap, today])
 
@@ -126,11 +135,17 @@ export function Dinners({ withEvents = false, between }: { withEvents?: boolean;
             )
           })}
         </ul>
-        {access.manage && toBuy.length > 0 && (
+        {access.manage && needed > 0 && (
           <button className="btn block" style={{ marginTop: 12 }} onClick={() => setShopping(true)}>
-            🛒 Add {toBuy.length} ingredient{toBuy.length === 1 ? '' : 's'} to groceries
+            🛒 Add {needed} ingredient{needed === 1 ? '' : 's'} to groceries
           </button>
         )}
+        {access.manage &&
+          unlisted.map((m) => (
+            <button key={m.id} className="btn ghost block" style={{ marginTop: 8 }} onClick={() => setShopFor(m)}>
+              🛒 Get the ingredients for {m.name}
+            </button>
+          ))}
       </section>
 
       {between}
@@ -138,9 +153,10 @@ export function Dinners({ withEvents = false, between }: { withEvents?: boolean;
       {access.manage && <IdeasCard week={week} />}
 
       {planning && <PlanSheet date={planning} label={dayName(planning, week.indexOf(planning))} meals={meals} onClose={() => setPlanning(null)} onNew={(name) => setEditing({ name, planFor: name ? planning : undefined })} />}
-      {reading && <RecipeSheet meal={reading} onClose={() => setReading(null)} onEdit={() => setEditing({ meal: reading })} />}
+      {reading && <RecipeSheet meal={reading} onClose={() => setReading(null)} onEdit={() => setEditing({ meal: reading })} onShop={() => setShopFor(reading)} />}
       {editing && <MealEditor {...editing} onClose={() => setEditing(null)} />}
       {shopping && <ShopSheet title="Shopping for this week" lines={toBuy} onClose={() => setShopping(false)} />}
+      {shopFor && <RecipeShop meal={shopFor} onClose={() => setShopFor(null)} />}
     </>
   )
 }
@@ -160,6 +176,7 @@ export function RecipeBox() {
   const mealsMap = useStore((s) => s.meals)
   const [editing, setEditing] = useState<EditTarget | null>(null)
   const [reading, setReading] = useState<Meal | null>(null)
+  const [shopFor, setShopFor] = useState<Meal | null>(null)
   const [find, setFind] = useState('')
   const meals = useMemo(
     () => live(mealsMap).sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name)),
@@ -214,6 +231,11 @@ export function RecipeBox() {
                     </span>
                   </span>
                 </RecipeTap>
+                {(m.ingredients.length > 0 || recipeOf(m).kind !== 'none') && (
+                  <button className="row-action" aria-label={`Add ${m.name} to groceries`} onClick={() => setShopFor(m)}>
+                    🛒
+                  </button>
+                )}
                 <button className="row-action" aria-label={`Edit ${m.name}`} onClick={() => setEditing({ meal: m })}>
                   Edit
                 </button>
@@ -222,16 +244,19 @@ export function RecipeBox() {
           </ul>
         </>
       )}
-      {reading && <RecipeSheet meal={reading} onClose={() => setReading(null)} onEdit={() => setEditing({ meal: reading })} />}
+      {reading && <RecipeSheet meal={reading} onClose={() => setReading(null)} onEdit={() => setEditing({ meal: reading })} onShop={() => setShopFor(reading)} />}
       {editing && <MealEditor {...editing} onClose={() => setEditing(null)} />}
+      {shopFor && <RecipeShop meal={shopFor} onClose={() => setShopFor(null)} />}
     </section>
   )
 }
 
 /** A dinner's recipe, readable at the stove. */
-function RecipeSheet({ meal, onClose, onEdit }: { meal: Meal; onClose: () => void; onEdit: () => void }) {
+function RecipeSheet({ meal, onClose, onEdit, onShop }: { meal: Meal; onClose: () => void; onEdit: () => void; onShop: () => void }) {
   const access = useAccess()
   const { kind, url } = recipeOf(meal)
+  const buy = ingredientsOf(meal)
+  const canShop = access.groceries && (buy.length > 0 || (access.manage && kind !== 'none'))
   const edit = () => {
     onClose()
     onEdit()
@@ -260,13 +285,25 @@ function RecipeSheet({ meal, onClose, onEdit }: { meal: Meal; onClose: () => voi
           <div className="recipe-text">{meal.recipeText}</div>
         </>
       )}
-      <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+      {canShop && (
+        <button
+          className="btn block"
+          style={{ marginTop: 16 }}
+          onClick={() => {
+            onClose()
+            onShop()
+          }}
+        >
+          🛒 Add to groceries
+        </button>
+      )}
+      <div style={{ display: 'flex', gap: 8, marginTop: canShop ? 8 : 16 }}>
         {access.manage && (
           <button className={`btn${kind === 'none' ? ' block' : ' ghost'}`} onClick={edit}>
             {kind === 'none' ? 'Add the recipe' : 'Edit'}
           </button>
         )}
-        <button className={`btn${kind === 'none' ? ' ghost' : ' block'}`} onClick={onClose}>
+        <button className={`btn${kind === 'none' || canShop ? ' ghost' : ''}${kind === 'none' ? '' : ' block'}`} onClick={onClose}>
           Done
         </button>
       </div>
@@ -301,6 +338,8 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
   if (picked) {
     const lines = shoppingFor([date], { [date]: { id: date, updatedAt: 0, mealId: picked } }, mealsMap, groceries)
     const meal = mealsMap[picked]
+    if (!lines.length && recipeOf(meal).kind !== 'none')
+      return <RecipeShop meal={meal} title={`${meal.emoji || '🍽️'} ${meal.name} ${whenPhrase(label)}`} top={<CookPicker date={date} />} onClose={onClose} />
     if (!lines.some((l) => !l.onList)) {
       return (
         <Sheet title={`${meal.emoji || '🍽️'} ${meal.name} ${whenPhrase(label)}`} onClose={onClose}>
@@ -403,66 +442,6 @@ export function PlanSheet({ date, label, meals, onClose, onNew, initialPick }: {
   )
 }
 
-/** Checklist of ingredients; the ones already on the list are shown but not re-added. */
-function ShopSheet({ title, lead, lines, onClose, top }: { title: string; lead?: string; lines: ShoppingLine[]; onClose: () => void; top?: ReactNode }) {
-  const [skip, setSkip] = useState<Set<string>>(new Set())
-  const need = lines.filter((l) => !l.onList)
-  const count = need.filter((l) => !skip.has(l.name)).length
-  const toggle = (name: string) =>
-    setSkip((s) => {
-      const n = new Set(s)
-      if (n.has(name)) n.delete(name)
-      else n.add(name)
-      return n
-    })
-  return (
-    <Sheet title={title} onClose={onClose}>
-      {top}
-      <p className="muted" style={{ marginTop: 0 }}>
-        {lead ? `${lead} ` : ''}Uncheck anything you already have.
-      </p>
-      <ul className="rows">
-        {need.map((l) => (
-          <li key={l.name} className={`row${skip.has(l.name) ? ' done' : ''}`}>
-            <Check on={!skip.has(l.name)} label={l.name} onToggle={() => toggle(l.name)} />
-            <span className="txt">
-              {l.name}
-              {l.meals.length > 1 && <span className="sub">{l.meals.join(', ')}</span>}
-            </span>
-          </li>
-        ))}
-        {lines
-          .filter((l) => l.onList)
-          .map((l) => (
-            <li key={l.name} className="row done">
-              <span className="dot" aria-hidden>
-                ✓
-              </span>
-              <span className="txt">
-                {l.name} <span className="sub">already on the list</span>
-              </span>
-            </li>
-          ))}
-      </ul>
-      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button className="btn ghost" onClick={onClose}>
-          Not now
-        </button>
-        <button
-          className="btn block"
-          disabled={!count}
-          onClick={() => {
-            need.filter((l) => !skip.has(l.name)).forEach((l) => addGrocery(l.name))
-            onClose()
-          }}
-        >
-          Add {count} to groceries
-        </button>
-      </div>
-    </Sheet>
-  )
-}
-
 interface EditTarget {
   meal?: Meal
   /** Starting name for a new one. */
@@ -478,10 +457,25 @@ function MealEditor({ meal, name: startName, planFor, onClose }: EditTarget & { 
   const [favorite, setFavorite] = useState(!!meal?.favorite)
   const [recipe, setRecipe] = useState(meal?.recipeUrl ?? '')
   const [written, setWritten] = useState(meal?.recipeText ?? '')
+  const [filling, setFilling] = useState(false)
+  const [fillProblem, setFillProblem] = useState('')
   const recipeOk = !recipe.trim() || !!safeUrl(recipe)
-  const rec = { name: name.trim().slice(0, 60), emoji, ingredients: parseIngredients(ingredients), favorite, recipeUrl: safeUrl(recipe)?.slice(0, 600), recipeText: written.trim() || undefined }
+  const rec = { name: name.trim().slice(0, 60), emoji, ingredients: ingredients.trim() ? parseIngredients(ingredients) : fromRecipeText(written), favorite, recipeUrl: safeUrl(recipe)?.slice(0, 600), recipeText: written.trim() || undefined }
   const fits = mealFits(rec)
   const ok = !!name.trim() && recipeOk && fits
+  const typed = fromRecipeText(written)
+  const link = safeUrl(recipe)
+  const fill = async () => {
+    setFillProblem('')
+    if (typed.length) return setIngredients(typed.join('\n'))
+    setFilling(true)
+    try {
+      setIngredients((await ingredientsFromLink(link!)).join('\n'))
+    } catch (e) {
+      setFillProblem(`${(e as Error).message} You can copy its ingredients and paste them here.`)
+    }
+    setFilling(false)
+  }
   const save = () => {
     if (!ok) return
     if (meal) store.update('meals', meal.id, rec)
@@ -542,8 +536,18 @@ function MealEditor({ meal, name: startName, planFor, onClose }: EditTarget & { 
           placeholder={'Ground beef\nTaco shells\nShredded cheese'}
         />
         <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-          One per line. Skip pantry basics you always have.
+          One per line. Pasting a recipe’s ingredients works too.
         </div>
+        {!ingredients.trim() && (typed.length > 0 || link) && (
+          <button className="btn ghost block" style={{ marginTop: 8 }} disabled={filling} onClick={fill}>
+            {filling ? 'Reading the recipe…' : typed.length ? 'Fill in from the recipe above' : `Get them from ${siteName(link!)}`}
+          </button>
+        )}
+        {fillProblem && (
+          <div className="error" role="status" style={{ fontSize: 13, marginTop: 4 }}>
+            {fillProblem}
+          </div>
+        )}
       </div>
       <div className="toggle">
         <b>Family favorite</b>
