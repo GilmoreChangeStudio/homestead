@@ -30,7 +30,7 @@ export default function App() {
   const pull = usePullToRefresh()
   useNightMode(useStore((s) => s.settings.schedule))
   const place = useStore((s) => s.settings.place)
-  const { alerts, fresh, markSeen } = useAlerts(place)
+  const { alerts, fresh, allSeen, markSeen } = useAlerts(place)
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [tab, setTab] = useState<Tab>('today')
   const [sub, setSub] = useState<string | undefined>()
@@ -102,7 +102,7 @@ export default function App() {
         {pull.busy && <span className="sr-only">Refreshing</span>}
       </div>
       <div key={`${tab}:${sub ?? ''}`} style={pull.pull ? { transform: `translateY(${pull.pull * 0.6}px)` } : undefined}>
-        {tab === 'today' && <Today go={go} alertBar={<AlertBar alerts={alerts} timeZone={place?.timezone} onOpen={() => setAlertsOpen(true)} />} />}
+        {tab === 'today' && <Today go={go} alertBar={<AlertBar alerts={alerts} small={allSeen} timeZone={place?.timezone} onOpen={() => setAlertsOpen(true)} />} />}
         {tab === 'lists' && <Lists initial={sub} go={go} />}
         {tab === 'plan' && <Plan go={go} />}
         {tab === 'notes' && <Notes go={go} />}

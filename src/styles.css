@@ -624,10 +624,11 @@ textarea.input {
   width: min(560px, 100%);
   background: var(--paper);
   border-radius: 28px 28px 0 0;
-  padding: 10px 18px calc(20px + var(--safe-b));
+  padding: 0 18px calc(20px + var(--safe-b));
   animation: up 0.25s cubic-bezier(0.2, 0.9, 0.3, 1);
   max-height: 92dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 @keyframes up {
   from {
@@ -640,12 +641,47 @@ textarea.input {
   height: 5px;
   border-radius: 3px;
   background: var(--line);
-  margin: 0 auto 14px;
+  position: absolute;
+  top: 10px;
+  left: calc(50% - 20px);
+}
+/* Stays put while the sheet scrolls, so the way out is always in view. */
+.sheet-top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  margin: 0 -18px 4px;
+  padding: 20px 12px 8px 18px;
+  background: var(--paper);
+}
+.sheet-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--ink);
+  cursor: pointer;
+}
+.sheet-close svg {
+  width: 20px;
+  height: 20px;
 }
 .sheet h3 {
   font-family: var(--display);
   font-size: 24px;
-  margin: 0 0 14px;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 .kinds {
@@ -2976,6 +3012,38 @@ textarea.input.qa-input {
   font-size: 14px;
   text-decoration: underline;
 }
+/* Already seen: one slim line. */
+.alert-bar.small {
+  min-height: 44px;
+  padding: 8px 14px;
+  gap: 10px;
+}
+.alert-bar.small svg {
+  width: 20px;
+  height: 20px;
+}
+.alert-bar.small > .go {
+  flex: none;
+  font-size: 22px;
+  line-height: 1;
+}
+.alert-bar.small > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.alert-bar.small b {
+  font-size: 15px;
+}
+.alert-bar.small > span > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alert-bar.small > span > span {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .alerts {
   display: grid;
   gap: 14px;
@@ -3009,6 +3077,30 @@ textarea.input.qa-input {
 }
 .alert[open] summary::after {
   transform: rotate(90deg);
+}
+.alert summary .alert-tip {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.alert[open] summary .alert-tip {
+  display: none;
+}
+.alert-more {
+  margin-top: 4px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.alert-more::before {
+  content: 'Read more';
+}
+.alert[open] .alert-more::before {
+  content: 'Show less';
 }
 .alert p {
   margin: 14px;

@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { useSwipeAway } from '../lib/swipeAway'
 
 const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
@@ -52,7 +53,14 @@ export const Icon = {
   ),
 }
 
-export function Sheet({ title, onClose, children }: { title?: string; onClose: () => void; children: ReactNode }) {
+/**
+ * A pop-up from the bottom of the screen. Close it with the × (always in view),
+ * a swipe down, a tap outside, or Escape. `noSwipe` is for the few where a
+ * stray swipe would undo something.
+ */
+export function Sheet({ title, onClose, noSwipe, children }: { title?: string; onClose: () => void; noSwipe?: boolean; children: ReactNode }) {
+  const sheet = useRef<HTMLDivElement>(null)
+  useSwipeAway(sheet, onClose, !noSwipe)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -65,9 +73,16 @@ export function Sheet({ title, onClose, children }: { title?: string; onClose: (
   }, [onClose])
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-        <div className="grabber" />
-        {title && <h3>{title}</h3>}
+      <div ref={sheet} className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-top">
+          {!noSwipe && <div className="grabber" />}
+          {title && <h3>{title}</h3>}
+          <button className="sheet-close" aria-label="Close" onClick={onClose}>
+            <svg viewBox="0 0 24 24" {...stroke} aria-hidden>
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
         {children}
       </div>
     </div>

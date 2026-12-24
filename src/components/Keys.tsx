@@ -775,7 +775,7 @@ export function WaysBackCard() {
       {err && <p className="error">{err}</p>}
       {info && <p className="muted" role="status">{info}</p>}
       {code && (
-        <Sheet title={k.hasCode ? 'New recovery code' : 'Your recovery code'} onClose={() => setCode(null)}>
+        <Sheet title={k.hasCode ? 'New recovery code' : 'Your recovery code'} onClose={() => setCode(null)} noSwipe>
           {k.hasCode && <p>Your old code keeps working until you save this one.</p>}
           <SaveCode
             code={code}
@@ -818,7 +818,7 @@ export function PairApproveSheet() {
   }, [pairAsk])
   if (!pairAsk || !code) return null
   return (
-    <Sheet title="Signing in somewhere new?" onClose={() => void denyPairing(pairAsk)}>
+    <Sheet title="Signing in somewhere new?" onClose={() => void denyPairing(pairAsk)} noSwipe>
       <p>Only approve if the new phone or computer is showing this number:</p>
       <div className="code big">{`${code.slice(0, 3)} ${code.slice(3)}`}</div>
       <button

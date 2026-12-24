@@ -234,5 +234,8 @@ export function useAlerts(place?: Place) {
     })
   }, [])
 
-  return { alerts, fresh, markSeen }
+  /** Everything on right now has been opened or closed at least once. */
+  const allSeen = alerts.every((a) => !isNew(a, seen))
+
+  return { alerts, fresh, allSeen, markSeen }
 }
