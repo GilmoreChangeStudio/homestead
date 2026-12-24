@@ -27,7 +27,7 @@ import {
   type Locks,
   type Ring,
 } from './crypto'
-import { findPasskey, makePasskey, passkeysHere, usePasskey, type Answer } from './passkey'
+import { findPasskey, isAlreadyHere, makePasskey, passkeysHere, unlockName, usePasskey, type Answer } from './passkey'
 
 // This phone's keys.
 //
@@ -46,11 +46,14 @@ export interface VaultRecord {
   loginPaused?: true // since a new password: see resumeFaceLogin
 }
 
+type Boxes = { box: string; box2?: string }
+
 /** The account secret, sealed so one passkey opens it. */
 export interface PasskeyRecord {
   id: string
   box: string
   box2?: string // also opens for logging in; added the next time an older passkey is used
+  more?: Boxes[] // for devices where this passkey answers differently: see DIFFERENT
   synced: boolean
   at: number
 }
@@ -194,6 +197,41 @@ const sealForPasskey = async (userId: string, s: Uint8Array, p: { id: string; sy
   box2: p.prf2 && (await sealWith(await passkeyKey(p.prf2, userId), s, passkeyLoginAad(userId, p.id))),
 })
 
+// A synced passkey should answer the same everywhere, but Apple's don't always:
+// one made on an iPhone can answer differently on a Mac (developer.apple.com/forums/thread/822523).
+// Each device does stick to its own answer. So once such a device is in some
+// other way, we seal the account secret for its answer too, next to the first.
+const DIFFERENT = () =>
+  `${unlockName().replace(/^a /, 'Your ')} answers differently here than on the device you set it up on.`
+
+/** This device's answer, when it opened nothing. Only in memory, until they're let in another way. */
+let unmatched: ({ userId: string; id: string } & Answer) | null = null
+
+/** Open the account secret with a passkey's answer, whichever device's box it fits. */
+async function openBoxes(userId: string, id: string, boxes: Boxes[], answer: Answer, which: 'box' | 'box2'): Promise<Uint8Array | null> {
+  const prf = which === 'box' ? answer.prf : answer.prf2
+  if (!prf) return null
+  const key = await passkeyKey(prf, userId)
+  const aad = which === 'box' ? passkeyAad(userId, id) : passkeyLoginAad(userId, id)
+  for (const b of boxes) {
+    const s = b[which] && (await openWith(key, b[which], aad).catch(() => null))
+    if (s) return s
+  }
+  return null
+}
+
+/** Make this device's answer open the account too. False if it already did. */
+async function sealForThisDevice(answer: { id: string } & Answer): Promise<boolean> {
+  const userId = state.userId!
+  const vault = await fetchVault()
+  const rec = vault?.passkeys?.find((p) => p.id === answer.id)
+  if (!secret || !vault || !rec) throw new Error('That one isn’t in use for this account any more.')
+  if (await openBoxes(userId, rec.id, [rec, ...(rec.more ?? [])], answer, 'box')) return false
+  const passkey = await sealForPasskey(userId, secret, { ...answer, synced: rec.synced })
+  noteVault((await api<{ vault: VaultRecord }>('/api/family/passkey-add', { passkey, also: true, fp: vault.fp })).vault)
+  return true
+}
+
 /**
  * Make this person's account key, opened by a passkey, a recovery code or both.
  * A passkey that stays on one device isn't enough by itself: lose the device
@@ -223,13 +261,31 @@ export async function createAccountKey(replace = false, passkey?: NewPasskey) {
 
 // ---- Passkeys (Face ID) and a new recovery code, once this phone is in -------
 
-/** Let a passkey on this device open the account from now on. Call straight from a tap. */
-export async function addPasskey(name: string) {
+let alreadyHere = false
+
+/**
+ * Let a passkey on this device open the account from now on. If one of theirs
+ * is already here, make sure it really opens the account. Says whether anything
+ * needed doing. Call straight from a tap.
+ */
+export async function addPasskey(name: string): Promise<'added' | 'worked already'> {
   const userId = state.userId!
   if (!secret || !account) throw new Error('This phone isn’t unlocked')
-  const p = await makePasskey(userId, name, state.passkeys.map((k) => k.id))
+  const ids = state.passkeys.map((k) => k.id)
+  let p: NewPasskey | null = null
+  if (!alreadyHere || !ids.length) {
+    try {
+      p = await makePasskey(userId, name, ids)
+    } catch (e) {
+      if (!isAlreadyHere(e)) throw e
+      // Remembered, so if the browser wants a fresh tap for the next question, that tap goes straight to it.
+      alreadyHere = true
+    }
+  }
+  if (!p) return (await sealForThisDevice(await usePasskey(userId, ids))) ? 'added' : 'worked already'
   const passkey = await sealForPasskey(userId, secret, p)
   noteVault((await api<{ vault: VaultRecord }>('/api/family/passkey-add', { passkey, fp: account.fp })).vault)
+  return 'added'
 }
 
 export async function removePasskey(id: string) {
@@ -249,6 +305,10 @@ export const endOffer = () => state.status === 'offer' && set({ status: 'ready' 
 /** This phone was just let in. If a passkey would save them doing that again, offer one first. */
 async function letIn(userId: string, s: Uint8Array) {
   await local.set(secretKey(userId), s)
+  // They tried their passkey first and it didn't fit: now it can.
+  const answer = unmatched
+  unmatched = null
+  if (answer?.userId === userId) await sealForThisDevice(answer).catch(() => undefined)
   set({ status: !state.passkeys.length && (await passkeysHere()) ? 'offer' : 'ready' })
 }
 
@@ -257,15 +317,14 @@ export async function restoreWithPasskey(): Promise<boolean> {
   const userId = state.userId!
   // Ask first: some browsers refuse if anything slow comes between the tap and the question.
   const answer = await usePasskey(userId, state.passkeys.map((k) => k.id))
-  const { id, prf } = answer
+  const { id } = answer
   const vault = await fetchVault()
   const rec = vault?.passkeys?.find((p) => p.id === id)
   if (!vault || !rec) return false
-  let s: Uint8Array
-  try {
-    s = await openWith(await passkeyKey(prf, userId), rec.box, passkeyAad(userId, id))
-  } catch {
-    return false
+  const s = await openBoxes(userId, id, [rec, ...(rec.more ?? [])], answer, 'box')
+  if (!s) {
+    unmatched = { userId, ...answer }
+    throw new Error(`${DIFFERENT()} Use another way below this once, and it will work here from then on.`)
   }
   if (!(await unlock(userId, s, vault))) return false
   await local.set(secretKey(userId), s)
@@ -279,6 +338,7 @@ async function readyForLogin(answer: { id: string } & Answer) {
   const userId = state.userId
   const rec = account?.passkeys?.find((p) => p.id === answer.id)
   if (!userId || !secret || !account || !rec || rec.box2 || !answer.prf2) return
+  if (!(await openBoxes(userId, rec.id, [rec], answer, 'box'))) return // another device's answer: leave the first box alone
   const passkey = await sealForPasskey(userId, secret, { ...answer, synced: rec.synced })
   await api<{ vault: VaultRecord }>('/api/family/passkey-add', { passkey, fp: account.fp }).then((r) => noteVault(r.vault), () => undefined)
 }
@@ -300,6 +360,9 @@ export const noteLastUser = (userId: string) => {
   }
 }
 
+/** The passkey is theirs, but this device's answer doesn't open anything yet. */
+export class OtherAnswer extends Error {}
+
 export interface FaceSession {
   token: string
   user: { id: string; email?: string }
@@ -316,10 +379,10 @@ export async function loginWithPasskey(begin: (s: FaceSession) => void) {
   let answer: { id: string } & Answer
   const found = (answer = await findPasskey(guess))
   const { userId, id } = found
-  const start = await api<{ box: string; box2?: string; privEnc: string; ask: string }>('/api/login/start', { userId, id })
-  let s: Uint8Array
-  if (start.box2 && found.prf2) s = await openWith(await passkeyKey(found.prf2, userId), start.box2, passkeyLoginAad(userId, id))
-  else {
+  const start = await api<Boxes & { more?: Boxes[]; privEnc: string; ask: string }>('/api/login/start', { userId, id })
+  const boxes: Boxes[] = [start, ...(start.more ?? [])]
+  let s = await openBoxes(userId, id, boxes, found, 'box2')
+  if (!s && (!found.prf2 || boxes.some((b) => !b.box2))) {
     if (guess !== userId) {
       // An older passkey on a device that hasn't seen this person: ask again, by name this time.
       noteLastUser(userId)
@@ -327,8 +390,9 @@ export async function loginWithPasskey(begin: (s: FaceSession) => void) {
         throw new Error('Nearly there. Tap it once more to finish.')
       })
     }
-    s = await openWith(await passkeyKey(answer.prf, userId), start.box, passkeyAad(userId, id))
+    s = await openBoxes(userId, id, boxes, answer, 'box')
   }
+  if (!s) throw new OtherAnswer(`${DIFFERENT()} Log in with your email this time.`)
   const nonce = await openFrom(await openWith(s, start.privEnc, privAad(userId)), start.ask, `login:${userId}`)
   const session = await api<FaceSession>('/api/login/finish', { userId, nonce: b64(nonce) })
   if (session.user.id !== userId) throw new Error('That didn’t match. Try again.')
@@ -538,6 +602,8 @@ export async function forgetKeys() {
   pub = null
   rings.clear()
   account = null
+  unmatched = null
+  alreadyHere = false
   state = OFF
   listeners.forEach((l) => l())
 }

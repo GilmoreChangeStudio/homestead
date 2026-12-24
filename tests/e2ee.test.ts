@@ -205,13 +205,15 @@ class PasskeyAccount {
   kept = new Map<string, string>()
   owner = new Map<string, Uint8Array>()
   asked = 0
+  /** Apple's passkeys can answer differently on a Mac. Set to be that other device. */
+  differs = ''
   /** `answers`: some devices only answer the first question. */
   constructor(
     public synced = true,
     public answers = 2,
   ) {}
   async prf(id: string, q: { first: BufferSource; second?: BufferSource }) {
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(this.kept.get(id)!), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(this.kept.get(id)! + this.differs), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
     const say = (input: BufferSource) => crypto.subtle.sign('HMAC', key, input)
     return { prf: { enabled: true, results: { first: await say(q.first), second: q.second && this.answers > 1 ? await say(q.second) : undefined } } }
   }
@@ -851,6 +853,85 @@ describe('getting back in with a passkey', () => {
     })
   })
 
+  it('gets a passkey working on a device where it answers differently, without breaking the first', async () => {
+    seedPlainHousehold()
+    const apple = new PasskeyAccount()
+    holdPasskeys(apple)
+    const iphone = await phone('james', 'James')
+    let code = ''
+    await on(iphone, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+      code = (await import('../src/lib/crypto')).newRecoveryCode()
+      await keys.saveNewCode(code)
+    })
+    const first = vault().passkeys[0]
+
+    // Refused on the Mac, let in with the code, and it opens there from then on.
+    apple.differs = 'mac'
+    const mac = await phone('james', 'James')
+    await on(mac, async ({ sync, keys }) => {
+      await expect(sync.signInWithFace()).rejects.toThrow(/Log in with your email/)
+      await sync.signIn('james@test', 'pw')
+      await expect(keys.restoreWithPasskey()).rejects.toThrow(/this once/)
+      expect(await keys.restoreWithCode(code)).toBe(true)
+      expect(keys.keysState().status).toBe('ready')
+    })
+    expect(vault().passkeys).toEqual([{ ...first, more: [expect.any(Object)] }])
+    const opens = async () => {
+      const p = await phone('james', 'James')
+      await on(p, async ({ sync, keys }) => {
+        await sync.signIn('james@test', 'pw')
+        expect(await keys.restoreWithPasskey()).toBe(true)
+      })
+      const q = await phone('james', 'James')
+      await on(q, async ({ sync, keys }) => {
+        await sync.signInWithFace()
+        expect(keys.keysState().status).toBe('ready')
+      })
+    }
+    await opens()
+    apple.differs = ''
+    await opens()
+
+    // A device that got in without trying it first is put right from Household.
+    apple.differs = 'other mac'
+    const other = await phone('james', 'James')
+    await on(other, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithCode(code)).toBe(true)
+      expect(await keys.addPasskey('james@test')).toBe('added')
+      expect(await keys.addPasskey('james@test')).toBe('worked already')
+    })
+    await opens()
+    for (const d of ['', 'mac']) {
+      apple.differs = d
+      await opens()
+    }
+  })
+
+  it('never lets a Mac\'s answer replace the box an older iPhone passkey opens', async () => {
+    const apple = new PasskeyAccount()
+    holdPasskeys(apple)
+    const iphone = await phone('james', 'James')
+    await on(iphone, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      await keys.createAccountKey(false, await keys.newPasskey('james@test'))
+    })
+    const v = vault()
+    delete v.passkeys[0].box2
+    await env.store.setJSON('vault/james', v)
+    apple.differs = 'mac'
+    await on(iphone, ({ keys }) => keys.addPasskey('james@test'))
+    const mac = await phone('james', 'James')
+    await on(mac, async ({ sync, keys }) => {
+      await sync.signIn('james@test', 'pw')
+      expect(await keys.restoreWithPasskey()).toBe(true)
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(vault().passkeys[0].box).toBe(v.passkeys[0].box)
+  })
+
   it('also gives a code when the passkey can\'t leave the device', async () => {
     holdPasskeys(new PasskeyAccount(false))
     const p = await phone('james', 'James')
@@ -874,7 +955,7 @@ describe('getting back in with a passkey', () => {
       await keys.addPasskey('james@test')
       keys.endOffer()
       expect(keys.keysState().status).toBe('ready')
-      await expect(keys.addPasskey('james@test')).rejects.toThrow(/already set up/)
+      expect(await keys.addPasskey('james@test')).toBe('worked already')
     })
     const third = await phone('james', 'James')
     await on(third, async ({ sync, keys }) => {

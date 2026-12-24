@@ -51,10 +51,13 @@ interface VaultPasskey {
   id: string
   box: string
   box2?: string // the same, opened by an answer that doesn't need to know who's asking (logging in)
+  /** The same again, for devices where this passkey gives a different answer (an iPhone's passkey on a Mac). */
+  more?: { box: string; box2?: string }[]
   synced: boolean // carried by Apple, Google or a password manager
   at: number
 }
 const MAX_PASSKEYS = 10
+const MAX_MORE = 5
 /** Something must get them back in after losing every device: a code, or a passkey that isn't stuck on one. */
 const hasSpareKey = (v: Pick<Vault, 'recovery' | 'passkeys'>) => !!v.recovery || !!v.passkeys?.some((p) => p.synced)
 
@@ -609,9 +612,17 @@ async function handle(req: Request, context: Context): Promise<Response> {
           } else {
             const passkey = cleanPasskey(body.passkey)
             if (!passkey) return fail('That passkey doesn’t look right', 400)
-            // The same passkey again (sealed for logging in too): keep the day it was added.
-            passkey.at = vault.passkeys?.find((p) => p.id === passkey.id)?.at ?? passkey.at
-            next.passkeys = [...(vault.passkeys ?? []).filter((p) => p.id !== passkey.id), passkey]
+            const had = vault.passkeys?.find((p) => p.id === passkey.id)
+            if (body.also === true) {
+              // The same passkey, answering differently on another device. Never touch the box that already works.
+              if (!had) return fail('That passkey isn’t in use any more', 409)
+              const more = [...(had.more ?? []), { box: passkey.box, box2: passkey.box2 }].slice(-MAX_MORE)
+              next.passkeys = vault.passkeys!.map((p) => (p === had ? { ...had, more } : p))
+            } else {
+              // The same passkey again (sealed for logging in too): keep the day it was added.
+              const kept = had ? { ...passkey, at: had.at, more: had.more } : passkey
+              next.passkeys = [...(vault.passkeys ?? []).filter((p) => p !== had), kept]
+            }
             if (next.passkeys.length > MAX_PASSKEYS) return fail('That’s as many as we can keep. Remove one first.', 409)
           }
         }
