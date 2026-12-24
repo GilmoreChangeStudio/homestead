@@ -3038,6 +3038,11 @@ textarea.input.qa-input {
   font-size: 14px;
   color: var(--muted);
 }
+/* How much to buy, after an item's name. */
+.amount {
+  font-size: 0.88em;
+  white-space: nowrap;
+}
 
 /* ---- School breaks ---- */
 .breaks {

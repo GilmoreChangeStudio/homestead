@@ -1,5 +1,6 @@
 import type { Grocery, Meal, PlanDay } from '../shared/model'
 import { ymd } from './day'
+import { fromRecipeText, isPantry, itemKey, joinItem, splitItem } from './ingredients'
 
 /** A few weeknight standbys so the planner isn't empty on day one. Plain, generic ingredient lists. */
 export const STARTER_MEALS: Omit<Meal, 'id' | 'updatedAt'>[] = [
@@ -19,9 +20,12 @@ export function nextDays(from: Date, n = 7): string[] {
 }
 
 export interface ShoppingLine {
+  /** What goes on the list: "Ground beef · 1 lb + 2 lb". */
   name: string
   meals: string[]
   onList: boolean
+  /** Something most kitchens have already (salt, oil, spices). */
+  pantry: boolean
 }
 
 /** Ingredients for the planned dinners on `dates`, merged by name, marked if already on the list. */
@@ -31,33 +35,35 @@ export function shoppingFor(
   meals: Record<string, Meal>,
   groceries: Record<string, Grocery>,
 ): ShoppingLine[] {
+  const planned = dates.map((d) => plannedMeal(d, plan, meals)).filter((m) => !!m)
+  return shoppingLines(planned.map((m) => ({ name: m.name, ingredients: ingredientsOf(m) })), groceries)
+}
+
+/** Everything to buy for these dinners. One cooked twice counts twice. */
+export function shoppingLines(dinners: Pick<Meal, 'name' | 'ingredients'>[], groceries: Record<string, Grocery>): ShoppingLine[] {
   const onList = new Set(
     Object.values(groceries)
       .filter((g) => !g.deleted && !g.checked && !g.stocked)
-      .map((g) => g.name.trim().toLowerCase()),
+      .map((g) => itemKey(g.name)),
   )
-  const lines = new Map<string, ShoppingLine>()
-  for (const d of dates) {
-    const meal = plannedMeal(d, plan, meals)
-    if (!meal) continue
+  const lines = new Map<string, { name: string; amounts: string[]; meals: string[] }>()
+  for (const meal of dinners) {
     for (const raw of meal.ingredients) {
-      const name = raw.trim()
+      const { name, amount } = splitItem(raw)
       if (!name) continue
-      const key = name.toLowerCase()
-      const line = lines.get(key) ?? { name, meals: [], onList: onList.has(key) }
+      const key = itemKey(name)
+      const line = lines.get(key) ?? { name, amounts: [], meals: [] }
+      if (amount) line.amounts.push(amount)
       if (!line.meals.includes(meal.name)) line.meals.push(meal.name)
       lines.set(key, line)
     }
   }
-  return [...lines.values()]
+  return [...lines].map(([key, l]) => ({ name: joinItem(l.name, l.amounts), meals: l.meals, onList: onList.has(key), pantry: isPantry(l.name) }))
 }
 
-export const parseIngredients = (text: string) =>
-  text
-    .split(/[,\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 40)
+/** What to buy for a dinner: its saved list, or what its written recipe says. */
+export const ingredientsOf = (meal: Pick<Meal, 'ingredients' | 'recipeText'>) =>
+  meal.ingredients.length ? meal.ingredients : fromRecipeText(meal.recipeText)
 
 /** The saved dinner with this name, whatever the capitals or spacing. */
 export function mealNamed(name: string, meals: Record<string, Meal>): Meal | undefined {
