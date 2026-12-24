@@ -2747,28 +2747,96 @@ textarea.input {
 .page-head .page-title {
   margin: 4px 0 0;
 }
-.me {
+.settings-btn {
   flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  min-height: 40px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
   border: 0;
   background: var(--teal);
   color: #f5f0e8;
   font: inherit;
-  font-weight: 800;
-  font-size: 16px;
-  display: grid;
-  place-items: center;
+  font-weight: 700;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   cursor: pointer;
 }
-.me svg {
+.settings-btn svg {
   width: 18px;
   height: 18px;
 }
-:root[data-night] .me {
+:root[data-night] .settings-btn {
   background: var(--gold);
   color: #1f3e47;
+}
+.settings-back {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 17px;
+}
+.settings-back svg {
+  width: 20px;
+  height: 20px;
+}
+.settings-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.settings-item:last-child {
+  border-bottom: 0;
+}
+.settings-item b {
+  flex: none;
+  font-weight: 600;
+}
+.settings-item .value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 15px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.you {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.you .txt {
+  flex: 1;
+  min-width: 0;
+}
+.you .txt > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.you .sub {
+  font-size: 14px;
+  color: var(--muted);
+}
+.you .logout {
+  flex: none;
 }
 .day-events {
   list-style: none;

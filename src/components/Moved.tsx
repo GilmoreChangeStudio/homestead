@@ -40,7 +40,7 @@ export function MovedCard() {
           </li>
         )}
         <li>
-          <b>Household</b> settings are behind the round initial in the top corner.
+          <b>Settings</b> has its own button in the top corner. Household, notifications and Log out are in there.
         </li>
       </ul>
       <button className="btn block" onClick={dismiss}>

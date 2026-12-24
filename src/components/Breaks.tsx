@@ -71,7 +71,7 @@ export function BreakSheet({ id, start, onSaved, onClose }: { id?: string; start
   )
 }
 
-/** Breaks still ahead (or on now), under School days in Household. */
+/** Breaks still ahead (or on now), under School days in Settings. */
 export function BreakList({ schedule }: { schedule: Schedule }) {
   const [open, setOpen] = useState<string | 'new' | null>(null)
   const today = todayStr()

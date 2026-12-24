@@ -234,7 +234,7 @@ async function settleRefused(userId: string) {
   if (answer?.userId !== userId) return
   await sealForThisDevice(answer).then(
     () => (unmatched = null),
-    () => undefined, // no connection, say: Household > Getting back in still offers it
+    () => undefined, // no connection, say: Settings > Getting back in still offers it
   )
 }
 

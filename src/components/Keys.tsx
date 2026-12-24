@@ -89,7 +89,7 @@ function Failed({ message }: { message?: string }) {
           Try again
         </button>
         <button className="textlink" onClick={() => void signOut()}>
-          Sign out
+          Log out
         </button>
         <DeleteAccountButton />
       </div>
@@ -163,7 +163,7 @@ function SetupPasskey({ onCode }: { onCode: () => void }) {
             Use a recovery code instead
           </button>
           <button className="textlink" disabled={busy} onClick={() => void signOut()}>
-            Sign out
+            Log out
           </button>
           <DeleteAccountButton disabled={busy} />
         </div>
@@ -283,7 +283,7 @@ function MakeCode({ onBack }: { onBack?: () => void }) {
           </button>
         )}
         <button className="textlink" onClick={() => void signOut()}>
-          Sign out
+          Log out
         </button>
         <DeleteAccountButton />
       </div>
@@ -443,7 +443,7 @@ function LetPhoneIn() {
             </button>
             <LockedOut onClick={() => setMode('over')} />
             <button className="textlink" onClick={() => void signOut()}>
-              Sign out
+              Log out
             </button>
             <DeleteAccountButton />
           </div>
@@ -677,7 +677,7 @@ export function PasskeyNudge() {
         <div>
           <h2 style={{ margin: 0 }}>Skip the recovery code</h2>
           <p className="muted" style={{ margin: '4px 0 0' }}>
-            Use {name} to get back in on a new phone or after signing out. Your code still works as a spare.
+            Use {name} to get back in on a new phone or after logging out. Your code still works as a spare.
           </p>
         </div>
       </div>
@@ -708,7 +708,7 @@ export function PasskeyNudge() {
   )
 }
 
-/** On the Household tab: the ways back into this account. */
+/** In Settings: the ways back into this account. */
 export function WaysBackCard() {
   const k = useKeys()
   const here = usePasskeysHere()
@@ -741,7 +741,7 @@ export function WaysBackCard() {
         <h2>Getting back in</h2>
       </div>
       <p className="muted" style={{ margin: '0 0 6px', fontSize: 14 }}>
-        For a new phone, or after signing out. We can’t reset these for you, so it’s worth having two.
+        For a new phone, or after logging out. We can’t reset these for you, so it’s worth having two.
       </p>
       {k.passkeys.map((p) => (
         <div className="toggle" key={p.id}>
@@ -890,7 +890,7 @@ export function ShareKeysSheet() {
   )
 }
 
-/** On the Household tab: lock an existing household, or show that it's locked. */
+/** In Settings: lock an existing household, or show that it's locked. */
 export function LockCard({ canManage }: { canManage: boolean }) {
   const family = useStore((s) => s.family)
   const [open, setOpen] = useState(false)
