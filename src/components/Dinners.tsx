@@ -6,12 +6,14 @@ import { dinnerLabel, ingredientsOf, mealFits, mealNamed, nextDays, plannedMeal,
 import { roleOf } from '../shared/access'
 import type { ReactNode } from 'react'
 import { live, store, uid, useStore } from '../lib/store'
-import type { Meal } from '../shared/model'
+import type { HomeEvent, Meal } from '../shared/model'
 import { IDEA_TAGS, moodFor, notLately, suggestIdeas, type Idea, type IdeaTag } from '../lib/ideas'
 import { useForecast } from '../lib/useForecast'
-import { allAhead, kindEmoji, onDay } from '../lib/events'
+import { allAhead, breakIdOf, kindEmoji, onDay } from '../lib/events'
 import { formatTime } from '../lib/day'
 import { RecipeShop, ShopSheet } from './Shopping'
+import { BreakSheet, shortDay } from './Breaks'
+import { useCalendar } from './ComingUp'
 import { Sheet, Switch, todayStr } from './ui'
 
 const EMOJIS = ['🍽️', '🌮', '🍝', '🍗', '🍕', '🥢', '🌶️', '🥪', '🥞', '🍔', '🐟', '🥗', '🍲', '🌯', '🍛', '🥩']
@@ -44,13 +46,16 @@ function RecipeHint({ meal, canAdd }: { meal: Meal; canAdd: boolean }) {
   return <span className="recipe-hint">{kind === 'link' ? `Recipe · ${siteName(url!)} ↗` : 'Recipe'}</span>
 }
 
+/** A day's items in the week. A school break shows once, where it starts, instead of on every row. */
+const onWeekDay = (items: HomeEvent[], d: string, first: boolean) => onDay(items, d).filter((e) => !breakIdOf(e) || first || e.date === d)
+
 /**
  * The week's dinners (with what's on each day, on Plan), then dinner ideas.
  * `between` goes after the week, before ideas.
  */
 export function Dinners({ withEvents = false, between }: { withEvents?: boolean; between?: ReactNode }) {
   const plan = useStore((s) => s.plan)
-  const eventsMap = useStore((s) => s.events)
+  const eventsMap = useCalendar()
   const mealsMap = useStore((s) => s.meals)
   const groceries = useStore((s) => s.groceries)
   const access = useAccess()
@@ -59,6 +64,7 @@ export function Dinners({ withEvents = false, between }: { withEvents?: boolean;
   const [reading, setReading] = useState<Meal | null>(null)
   const [shopping, setShopping] = useState(false)
   const [shopFor, setShopFor] = useState<Meal | null>(null)
+  const [breakId, setBreakId] = useState<string | null>(null)
 
   const today = todayStr()
   const week = useMemo(() => nextDays(new Date(`${today}T12:00:00`), 7), [today])
@@ -121,11 +127,19 @@ export function Dinners({ withEvents = false, between }: { withEvents?: boolean;
                   {cook}
                 </button>
                 )}
-                {withEvents && onDay(ahead, d).length > 0 && (
+                {withEvents && onWeekDay(ahead, d, i === 0).length > 0 && (
                   <ul className="day-events">
-                    {onDay(ahead, d).map((e) => (
+                    {onWeekDay(ahead, d, i === 0).map((e) => (
                       <li key={e.id}>
-                        <span aria-hidden>{kindEmoji(e.kind)}</span> {e.title}
+                        <span aria-hidden>{kindEmoji(e.kind)}</span>{' '}
+                        {breakIdOf(e) && access.manage ? (
+                          <button className="day-break" onClick={() => setBreakId(breakIdOf(e)!)}>
+                            {e.title}
+                          </button>
+                        ) : (
+                          e.title
+                        )}
+                        {breakIdOf(e) && e.endDate! > d && <span className="muted"> · until {shortDay(e.endDate!)}</span>}
                         {e.time && e.date === d && <span className="muted"> · {formatTime(e.time)}</span>}
                       </li>
                     ))}
@@ -152,6 +166,7 @@ export function Dinners({ withEvents = false, between }: { withEvents?: boolean;
 
       {access.manage && <IdeasCard week={week} />}
 
+      {breakId && <BreakSheet id={breakId} onClose={() => setBreakId(null)} />}
       {planning && <PlanSheet date={planning} label={dayName(planning, week.indexOf(planning))} meals={meals} onClose={() => setPlanning(null)} onNew={(name) => setEditing({ name, planFor: name ? planning : undefined })} />}
       {reading && <RecipeSheet meal={reading} onClose={() => setReading(null)} onEdit={() => setEditing({ meal: reading })} onShop={() => setShopFor(reading)} />}
       {editing && <MealEditor {...editing} onClose={() => setEditing(null)} />}

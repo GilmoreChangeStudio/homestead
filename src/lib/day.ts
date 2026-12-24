@@ -1,4 +1,4 @@
-import { defaultSchedule, type Repeat, type Schedule, type Todo } from '../shared/model'
+import { defaultSchedule, type Repeat, type Schedule, type SchoolBreak, type Todo } from '../shared/model'
 
 // The Today screen follows the household's day. On school days the phases
 // hang off drop-off and pickup times; on other days it's simply
@@ -28,8 +28,57 @@ export function scheduleOf(s?: Schedule): Schedule {
 export function isSchoolDay(schedule: Schedule | undefined, date: Date) {
   const s = scheduleOf(schedule)
   if (!s.enabled) return false
-  if (s.offDates?.includes(ymd(date))) return false
+  if (s.offDates?.includes(ymd(date)) || breakOn(s, ymd(date))) return false
   return s.days.includes(date.getDay())
+}
+
+/** The school break a day falls in, if any. */
+export function breakOn(schedule: Schedule | undefined, day: string): SchoolBreak | undefined {
+  const s = scheduleOf(schedule)
+  return s.enabled ? s.breaks?.find((b) => b.from <= day && day <= b.to) : undefined
+}
+
+/** The first school day after a given day, looking up to a year ahead. */
+export function nextSchoolDay(schedule: Schedule | undefined, after: string): string | undefined {
+  const d = new Date(`${after}T12:00:00`)
+  for (let i = 1; i <= 366; i++) {
+    const n = addDays(d, i)
+    if (isSchoolDay(schedule, n)) return ymd(n)
+  }
+}
+
+/** True on the first school day after a break, weekends in between included. */
+export function isFirstDayBack(schedule: Schedule | undefined, date: Date) {
+  if (!isSchoolDay(schedule, date)) return false
+  for (let i = 1; i <= 366; i++) {
+    const d = addDays(date, -i)
+    if (isSchoolDay(schedule, d)) return false
+    if (breakOn(schedule, ymd(d))) return true
+  }
+  return false
+}
+
+/** A schedule with a break added or changed. Breaks that ended over a month ago are dropped. */
+export function withBreak(schedule: Schedule | undefined, b: SchoolBreak, today: string): Schedule {
+  const s = scheduleOf(schedule)
+  const cutoff = ymd(addDays(new Date(`${today}T12:00:00`), -30))
+  const rest = (s.breaks ?? []).filter((x) => x.id !== b.id && x.to >= cutoff)
+  return { ...s, breaks: [...rest, b].sort((x, y) => x.from.localeCompare(y.from)) }
+}
+
+export function withoutBreak(schedule: Schedule | undefined, id: string): Schedule {
+  const s = scheduleOf(schedule)
+  return { ...s, breaks: (s.breaks ?? []).filter((b) => b.id !== id) }
+}
+
+/** What this time of year's break is usually called. */
+export function breakNameFor(day: string) {
+  const m = Number(day.slice(5, 7))
+  if (m === 12 || m === 1) return 'Winter break'
+  if (m === 3 || m === 4) return 'Spring break'
+  if (m >= 6 && m <= 8) return 'Summer break'
+  if (m === 11) return 'Thanksgiving break'
+  return 'School break'
 }
 
 export function phaseAt(date: Date, schedule?: Schedule): Phase {

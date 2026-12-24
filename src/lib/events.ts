@@ -1,5 +1,5 @@
-import type { EventKind, HomeEvent } from '../shared/model'
-import { formatTime, minutes } from './day'
+import type { EventKind, HomeEvent, Schedule } from '../shared/model'
+import { formatTime, minutes, scheduleOf } from './day'
 
 export const KINDS: { id: EventKind; emoji: string; label: string }[] = [
   { id: 'appointment', emoji: '🩺', label: 'Appointment' },
@@ -10,6 +10,24 @@ export const KINDS: { id: EventKind; emoji: string; label: string }[] = [
   { id: 'other', emoji: '📌', label: 'Other' },
 ]
 export const kindEmoji = (k: EventKind) => KINDS.find((x) => x.id === k)?.emoji ?? '📌'
+
+const BREAK = 'break:'
+
+/** The break behind an item made by withBreaks, if that's what it is. */
+export const breakIdOf = (e: Pick<HomeEvent, 'id'>) => (e.id.startsWith(BREAK) ? e.id.slice(BREAK.length) : undefined)
+
+/**
+ * School breaks live with the school days, so everything that asks "is there
+ * school?" agrees. This lists them beside the household's own items for Plan
+ * and Coming up. They are never saved as items.
+ */
+export function withBreaks(events: Record<string, HomeEvent>, schedule?: Schedule): Record<string, HomeEvent> {
+  const s = scheduleOf(schedule)
+  if (!s.enabled || !s.breaks?.length) return events
+  const out = { ...events }
+  for (const b of s.breaks) out[BREAK + b.id] = { id: BREAK + b.id, updatedAt: 0, title: b.name, kind: 'school', date: b.from, endDate: b.to }
+  return out
+}
 
 const day = (s: string) => new Date(`${s}T12:00:00`)
 export const daysBetween = (a: string, b: string) => Math.round((day(b).getTime() - day(a).getTime()) / 864e5)

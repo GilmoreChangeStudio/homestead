@@ -3043,3 +3043,37 @@ textarea.input.qa-input {
   font-size: 0.88em;
   white-space: nowrap;
 }
+
+/* ---- School breaks ---- */
+.breaks {
+  margin-top: 20px;
+}
+.breaks h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.day-break {
+  padding: 4px 0;
+  margin: -4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.school-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+.school-line .textlink {
+  color: var(--muted);
+  font-size: 14px;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { completion, formatTime, ymd, isSchoolDay, minutes, partOfDay, phaseAt, scheduleOf, type Phase } from '../lib/day'
+import { breakOn, completion, formatTime, ymd, isFirstDayBack, isSchoolDay, nextSchoolDay, minutes, partOfDay, phaseAt, scheduleOf, type Phase } from '../lib/day'
 import { headsUp, outfitFor, summarize, type HeadsUp } from '../lib/outfit'
 import { live, store, uid, useStore } from '../lib/store'
 import { useAuth, useMyName, useSyncStatus } from '../lib/sync'
@@ -12,6 +12,7 @@ import { useAccess } from '../lib/access'
 import { dinnerLabel } from '../lib/meals'
 import { CookTag, PlanSheet, planDinner } from './Dinners'
 import { siteName } from '../lib/meals'
+import { BreakSheet, shortDay } from './Breaks'
 import { ComingUpCard } from './ComingUp'
 import { ChangesCard } from './Notify'
 import { ago, useFlash, useLatestFromOthers } from './live'
@@ -66,6 +67,8 @@ export function Today({ go, alertBar }: { go: Go; alertBar?: ReactNode }) {
   const schoolTomorrow = isSchoolDay(settings.schedule, new Date(now.getTime() + 864e5))
   const scheduleOn = scheduleOf(settings.schedule).enabled
   const evening = phase === 'evening'
+  const offWhy = breakOn(settings.schedule, evening ? tomorrow : today)?.name
+  const backTomorrow = isFirstDayBack(settings.schedule, new Date(now.getTime() + 864e5))
 
   const kids = useMemo(() => live(kidsMap).sort((a, b) => a.name.localeCompare(b.name)), [kidsMap])
   const todos = useMemo(
@@ -118,8 +121,8 @@ export function Today({ go, alertBar }: { go: Go; alertBar?: ReactNode }) {
       <section className="cover" aria-label="Today">
         <div className="eyebrow">
           {weekday} {dayWord}
-          {scheduleOn && !evening && !schoolToday && <span className="tag">No school</span>}
-          {scheduleOn && evening && <span className="tag">{schoolTomorrow ? 'School tomorrow' : 'No school tomorrow'}</span>}
+          {scheduleOn && !evening && !schoolToday && <span className="tag">{offWhy ?? 'No school'}</span>}
+          {scheduleOn && evening && <span className="tag">{backTomorrow ? 'Back to school tomorrow' : schoolTomorrow ? 'School tomorrow' : (offWhy ?? 'No school tomorrow')}</span>}
         </div>
         <h1>
           {lead}
@@ -436,6 +439,9 @@ function pickAlert(phase: Phase, forecast: Forecast | null, settings: Settings, 
     const c = forecast ? summarize(forecast.tomorrowHours) : null
     const h = c && headsUp(c, forecast!.tomorrowHours, 'tomorrow')
     if (h) return h
+    if (isFirstDayBack(settings.schedule, new Date(Date.now() + 864e5))) return { emoji: '🎒', text: 'Back to school tomorrow. Find the backpacks tonight.' }
+    // On a long break this would be the same line every night, so it's only for the first one.
+    if (breakOn(settings.schedule, todayStr()) && breakOn(settings.schedule, tomorrowStr())) return null
     if (scheduleOn && !schoolTomorrow) return { emoji: '🛋️', text: 'No school tomorrow. Enjoy the slower morning.' }
     return null
   }
@@ -540,10 +546,27 @@ function EveningReset({ todos, tomorrowTodos, schoolTomorrow, scheduleOn }: { to
   )
 }
 
-/** "No school today?" for snow days, sick days and holidays. */
+/** "No school today?" for snow days and sick days, and the way in to a longer break. */
 function SchoolToggle({ settings }: { settings: Settings }) {
   const s = scheduleOf(settings.schedule)
   const today = todayStr()
+  const [sheet, setSheet] = useState<string | 'new' | null>(null)
+  const on = breakOn(s, today)
+  if (on) {
+    const back = nextSchoolDay(s, on.to)
+    return (
+      <>
+        <div className="school-line">
+          <span>{on.name} until {shortDay(on.to)}.</span>
+          {back && <span>Back to school {shortDay(back)}.</span>}
+          <button className="textlink" onClick={() => setSheet(on.id)}>
+            Change
+          </button>
+        </div>
+        {sheet && <BreakSheet id={sheet} onClose={() => setSheet(null)} />}
+      </>
+    )
+  }
   const normallySchool = s.enabled && s.days.includes(new Date().getDay())
   if (!normallySchool) return null
   const off = s.offDates?.includes(today)
@@ -553,11 +576,17 @@ function SchoolToggle({ settings }: { settings: Settings }) {
     store.updateSettings({ schedule: { ...s, offDates: v ? [...new Set([...recent, today])] : recent.filter((d) => d !== today) } })
   }
   return (
-    <div style={{ textAlign: 'center' }}>
-      <button className="textlink" style={{ color: 'var(--muted)', fontSize: 14 }} onClick={() => setOff(!off)}>
-        {off ? 'Actually, there is school today' : 'No school today? Snow day, sick day, holiday'}
-      </button>
-    </div>
+    <>
+      <div className="school-line">
+        <button className="textlink" onClick={() => setOff(!off)}>
+          {off ? 'Actually, there is school today' : 'No school today?'}
+        </button>
+        <button className="textlink" onClick={() => setSheet('new')}>
+          On a longer break?
+        </button>
+      </div>
+      {sheet && <BreakSheet onClose={() => setSheet(null)} />}
+    </>
   )
 }
 
