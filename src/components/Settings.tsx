@@ -7,10 +7,12 @@ import { usePush } from '../lib/push'
 import { formatTime, scheduleOf } from '../lib/day'
 import { setLook, useLook, type Look } from '../lib/night'
 import { isNative } from '../lib/native'
+import { appOffer } from '../lib/getApp'
 import type { Kid, Schedule } from '../shared/model'
 import { AGE_LABELS, KidEditor, PlacePicker } from './Pickers'
 import { BreakList } from './Breaks'
 import { DeleteAccountButton } from './DeleteAccount'
+import { GetApp } from './GetApp'
 import { Sharing } from './Household'
 import { LockCard, WaysBackCard } from './Keys'
 import { NotificationsCard } from './Notify'
@@ -40,6 +42,8 @@ function usePage(focus?: string): ReactNode {
   const family = useStore((s) => s.family)
   const schedule = useStore((s) => s.settings.schedule)
   const keysReady = useKeys().status === 'ready'
+  const { user } = useAuth()
+  const app = appOffer()
   switch (focus) {
     case 'people':
       return (
@@ -61,6 +65,21 @@ function usePage(focus?: string): ReactNode {
       return family && <NotificationsCard />
     case 'look':
       return <LightAndDark />
+    case 'app':
+      return (
+        app && (
+          <section className="card">
+            <GetApp
+              on={app}
+              note={
+                user
+                  ? 'Log in there with the same email and your lists will be waiting.'
+                  : 'Lists you’ve made here only come along if you sign up first, then log in there.'
+              }
+            />
+          </section>
+        )
+      )
     case 'ways':
       return keysReady && <WaysBackCard />
   }
@@ -122,6 +141,7 @@ function Menu({ go }: { go: Go }) {
         <div className="settings-list">
           {family && <Item label="Notifications" value={push.loaded ? (push.on ? 'On' : 'Off') : ''} onClick={() => go('home', 'notifications')} />}
           <Item label="Light and dark" value={LOOKS.find((l) => l.id === look)!.label} onClick={() => go('home', 'look')} />
+          {appOffer() && <Item label="iPhone app" value="Get it" onClick={() => go('home', 'app')} />}
         </div>
       </section>
 

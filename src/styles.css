@@ -3285,3 +3285,46 @@ textarea.input.qa-input {
 .remind .late {
   color: var(--terracotta);
 }
+
+/* ---------- Get the iPhone app ---------- */
+.get-app {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.onboard .get-app {
+  margin: 0 0 20px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.get-app img {
+  flex: none;
+  align-self: flex-start;
+  border-radius: 13px;
+}
+/* Always dark on white: phone cameras struggle with a light code on a dark page. */
+.get-app-qr {
+  flex: none;
+  width: 132px;
+  height: 132px;
+  border-radius: 10px;
+  background: #fff;
+  fill: #1f3e47;
+}
+.get-app-text {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.get-app-text b {
+  font-size: 17px;
+}
+.get-app-text span {
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.get-app-text .btn {
+  margin-top: 4px;
+  text-decoration: none;
+}
