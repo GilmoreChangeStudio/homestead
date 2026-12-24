@@ -104,7 +104,7 @@ export async function askApple(spot: Spot, now = Date.now()): Promise<AppleWeath
   if (!res.ok) {
     // The reason is about our key (such as NOT_ENABLED), never about the place.
     const reason = ((await res.json().catch(() => null)) as { reason?: unknown } | null)?.reason
-    throw new Error(`Apple Weather said ${res.status}${typeof reason === 'string' ? ` ${reason.slice(0, 40)}` : ''}`)
+    throw new Error(`Apple Weather said ${res.status}${typeof reason === 'string' ? ` ${reason.slice(0, 40)}` : ''} (key ID ${keyId()})`)
   }
   return trimWeather(await res.json())
 }

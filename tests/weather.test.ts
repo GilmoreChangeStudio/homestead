@@ -74,7 +74,7 @@ describe('the server passing a question to Apple', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     asked.mockImplementation(async () => Response.json({ reason: 'NOT_ENABLED' }, { status: 401 }))
     expect((await ask(place)).status).toBe(502)
-    expect(log.mock.calls).toEqual([['weather:', 'Apple Weather said 401 NOT_ENABLED']])
+    expect(log.mock.calls).toEqual([['weather:', 'Apple Weather said 401 NOT_ENABLED (key ID ABC123DEFG)']])
   })
 
   it('turns away anything that is not a place, and says so when the key is missing', async () => {
