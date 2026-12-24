@@ -33,6 +33,7 @@ export function PlacePicker({ value, onPick }: { value?: Place; onPick: (p: Plac
           name: 'Current location',
           lat: Math.round(pos.coords.latitude * 100) / 100, // ~1 km; no need for more
           lon: Math.round(pos.coords.longitude * 100) / 100,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         })
         setMsg(null)
       },

@@ -1,5 +1,6 @@
 import { connect, constants, type ClientHttp2Session } from 'node:http2'
-import { createPrivateKey, sign, type KeyObject } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
+import { appleToken, readAppleKey } from './apple-key.ts'
 
 /**
  * Sending notifications to the iPhone app through Apple (APNs).
@@ -28,25 +29,11 @@ export const apnsReady = () => !!keyId() && !!process.env.APNS_KEY?.trim()
 let key: KeyObject | null = null
 let jwt: { token: string; at: number } | null = null
 
-function readKey(): KeyObject {
-  if (key) return key
-  let pem = (process.env.APNS_KEY || '').trim().replace(/\\n/g, '\n')
-  // Accept the file's text, or the same text pasted on one line.
-  if (!pem.includes('BEGIN')) pem = `-----BEGIN PRIVATE KEY-----\n${pem}\n-----END PRIVATE KEY-----`
-  pem = pem.replace(/-----BEGIN PRIVATE KEY-----\s*/, '-----BEGIN PRIVATE KEY-----\n').replace(/\s*-----END PRIVATE KEY-----/, '\n-----END PRIVATE KEY-----')
-  key = createPrivateKey(pem)
-  return key
-}
-
-const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url')
-
 /** Apple's sign-in token for sending, made with our key. Reused for up to 50 minutes, as Apple asks. */
 export function providerToken(now = Date.now()): string {
   if (jwt && now - jwt.at < 50 * 60_000) return jwt.token
-  const header = b64url(JSON.stringify({ alg: 'ES256', kid: keyId() }))
-  const claims = b64url(JSON.stringify({ iss: teamId(), iat: Math.floor(now / 1000) }))
-  const sig = sign('sha256', Buffer.from(`${header}.${claims}`), { key: readKey(), dsaEncoding: 'ieee-p1363' })
-  jwt = { token: `${header}.${claims}.${b64url(sig)}`, at: now }
+  key ??= readAppleKey(process.env.APNS_KEY)
+  jwt = { token: appleToken({ kid: keyId() }, { iss: teamId(), iat: Math.floor(now / 1000) }, key), at: now }
   return jwt.token
 }
 
