@@ -32,7 +32,7 @@ interface Keys {
   fp: string
   privEnc: string
   loginPaused?: true
-  passkeys?: { id: string; box: string; box2?: string }[]
+  passkeys?: { id: string; box: string; box2?: string; more?: { box: string; box2?: string }[] }[]
 }
 
 const ASK_TTL = 2 * 60_000
@@ -64,7 +64,7 @@ export async function startFaceLogin(userId: unknown, id: unknown) {
   const nonce = rand()
   const ask: Ask = { hash: await sha(b64(nonce)), passkey: p.id, fp: vault.fp, at: Date.now() }
   await db().setJSON(askKey(userId), ask)
-  return { box: p.box, box2: p.box2, privEnc: vault.privEnc, ask: await sealTo(vault.pub, nonce, `login:${userId}`) }
+  return { box: p.box, box2: p.box2, more: p.more, privEnc: vault.privEnc, ask: await sealTo(vault.pub, nonce, `login:${userId}`) }
 }
 
 /** Step 2: the right number back means they hold the account key. Give them a login. */

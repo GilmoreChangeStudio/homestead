@@ -17,6 +17,7 @@ import {
   useAuth,
   useMyName,
 } from '../lib/sync'
+import { OtherAnswer } from '../lib/keys'
 import { useAccess } from '../lib/access'
 import { passkeysHere, unlockName, wasCancelled } from '../lib/passkey'
 import { lastEmail } from '../lib/session'
@@ -697,6 +698,8 @@ export function AuthSheet({ onClose, initialMode = 'signup' }: { onClose: () => 
     } catch (e) {
       if (wasCancelled(e)) setErr({ text: `That was cancelled, or ${unlockName()} isn’t set up for your account yet. You can log in with your email.` })
       else if ((e as { status?: number }).status === 429) setErr({ text: 'Too many tries. Wait a minute, or log in with your email.' })
+      // Our own words, not the login service's: "friendly" would read them as a wrong password.
+      else if (e instanceof OtherAnswer || (e as { status?: number }).status) setErr({ text: (e as Error).message })
       else setErr(friendly(e as Error, mode))
     } finally {
       setBusy(false)
