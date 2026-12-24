@@ -711,17 +711,24 @@ export function WaysBackCard() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [code, setCode] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   if (k.status !== 'ready') return null
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
     setErr(null)
+    setInfo(null)
     try {
       await fn()
     } catch (e) {
       setErr((e as Error).message)
     }
     setBusy(false)
+  }
+  const setUpHere = async () => {
+    const did = await addPasskey(label)
+    const name = unlockName().replace(/^a /, 'Your ')
+    setInfo(did === 'added' ? `Done. ${name} opens your account on this device now.` : `${name} already works on this device.`)
   }
   return (
     <section className="card">
@@ -748,11 +755,11 @@ export function WaysBackCard() {
       {here && (
         <div className="toggle">
           <span>
-            {k.passkeys.length ? 'Another device' : unlockName().replace(/^a /, 'A ')}
-            <span className="sub">{k.passkeys.length ? 'Only if quick unlock doesn’t work here' : 'No code to type'}</span>
+            {k.passkeys.length ? 'This device' : unlockName().replace(/^a /, 'A ')}
+            <span className="sub">{k.passkeys.length ? 'Tap if quick unlock doesn’t work here' : 'No code to type'}</span>
           </span>
-          <button className={`btn small${k.passkeys.length ? ' ghost' : ''}`} disabled={busy} onClick={() => void run(() => addPasskey(label))}>
-            {k.passkeys.length ? 'Add this one' : 'Turn on'}
+          <button className={`btn small${k.passkeys.length ? ' ghost' : ''}`} disabled={busy} onClick={() => void run(setUpHere)}>
+            {k.passkeys.length ? 'Set up here' : 'Turn on'}
           </button>
         </div>
       )}
@@ -766,6 +773,7 @@ export function WaysBackCard() {
         </button>
       </div>
       {err && <p className="error">{err}</p>}
+      {info && <p className="muted" role="status">{info}</p>}
       {code && (
         <Sheet title={k.hasCode ? 'New recovery code' : 'Your recovery code'} onClose={() => setCode(null)} noSwipe>
           {k.hasCode && <p>Your old code keeps working until you save this one.</p>}

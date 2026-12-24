@@ -89,6 +89,12 @@ export const wasCancelled = (e: unknown) => {
   return c?.code === 'NotAllowedError' || c?.name === 'NotAllowedError'
 }
 
+/** This device already has one of the passkeys we asked it not to make again. */
+export const isAlreadyHere = (e: unknown) => {
+  const c = (e as Error).cause as { name?: string; code?: string } | undefined
+  return c?.code === 'InvalidStateError' || c?.name === 'InvalidStateError'
+}
+
 /** Turn a browser or iPhone error into something a person can act on. */
 function plain(e: unknown): Error {
   const err = e as { name?: string; code?: string; message?: string }
