@@ -3169,3 +3169,15 @@ textarea.input.qa-input {
   color: var(--muted);
   font-size: 14px;
 }
+
+/* ---------- Reminder on a to-do ---------- */
+.remind {
+  margin: 0 0 12px;
+}
+.remind .hint {
+  margin: 8px 0;
+  font-size: 14px;
+}
+.remind .late {
+  color: var(--terracotta);
+}

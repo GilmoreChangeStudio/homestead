@@ -140,9 +140,11 @@ export function ChangesCard() {
 
 export function NotificationsCard() {
   const family = useStore((s) => s.family)
-  const push = usePush(!!family && family.members.length > 1)
+  const push = usePush(!!family)
+  // On your own there's nobody else's changes to hear about, only your reminders.
+  const alone = (family?.members.length ?? 0) < 2
   const support = pushSupport()
-  if (!family || family.members.length < 2) return null
+  if (!family) return null
 
   return (
     <section className="card">
@@ -169,7 +171,9 @@ export function NotificationsCard() {
       {support === 'ok' && !push.on && push.error !== 'blocked' && (
         <>
           <p className="muted" style={{ marginTop: 0 }}>
-            Get a heads-up when someone else adds to the list, plans dinner or adds something coming up. Your own changes never notify you, and quick bursts of edits come as one.
+            {alone
+              ? 'Get a notification when a to-do you set a reminder on is due.'
+              : 'Get your to-do reminders, and a heads-up when someone else adds to the list, plans dinner or adds something coming up. Quick bursts of edits come as one.'}
           </p>
           <button className="btn block" disabled={push.busy || !push.loaded} onClick={() => void enablePush()}>
             Turn on for this phone
@@ -179,9 +183,9 @@ export function NotificationsCard() {
       {push.on && (
         <>
           <p className="muted" style={{ marginTop: 0 }}>
-            On for this phone. Tell me about:
+            {alone ? 'On for this phone. You’ll get the reminders you set on to-dos.' : 'On for this phone. You’ll get your to-do reminders. Also tell me about:'}
           </p>
-          {NOTIFY_TYPES.map((t) => (
+          {!alone && NOTIFY_TYPES.map((t) => (
             <div className="setting-row" key={t.id}>
               <span className="txt">
                 <b>{t.label}</b>

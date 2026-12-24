@@ -71,6 +71,8 @@ function list(names, max = 3) {
 }
 
 function composeOpened(notes, more = 0) {
+  // A reminder always comes on its own.
+  if (notes.length === 1 && notes[0].kind === 'due') return notes[0].name ? { title: 'Reminder', body: clip(notes[0].name, 160) } : null
   const groups = new Map()
   const types = new Map()
   const who = []

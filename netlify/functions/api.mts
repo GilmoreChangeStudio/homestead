@@ -23,6 +23,7 @@ import { cleanWrap, keyNamesFor, keyViewFor, sanitizeSealed, scopeOf, usesOldKey
 import { callerOf } from '../lib/caller.ts'
 import { withCors } from '../lib/cors.ts'
 import { db } from '../lib/db.ts'
+import { markReminders } from '../lib/reminders.ts'
 import { endFaceLogin, endFaceLogins, keepFaceLogin } from '../lib/face-login.ts'
 
 // Household data lives in Netlify Blobs, one JSON document per family.
@@ -172,6 +173,12 @@ function dropMember(doc: FamilyDoc, userId: string): FamilyDoc {
   return next
 }
 
+/** Line up reminders for to-dos just saved. The save itself has worked, so a problem here is only logged. */
+const lineUp = (family: FamilyDoc, sent: Partial<HouseholdData>) =>
+  markReminders(family.id, Object.fromEntries(Object.keys(sent.todos ?? {}).flatMap((id) => (family.todos[id] ? [[id, family.todos[id]]] : [])))).catch((e) =>
+    console.error('[reminders]', e),
+  )
+
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
 const fail = (error: string, status: number) => json({ error }, status)
 
@@ -284,6 +291,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
         await db().delete(`users/${user.id}`)
         return json({ family: null })
       }
+      if (!rejected) await lineUp(family, family.encrypted ? sealedChanges : changes)
       if (activity.length) await recordActivity(link.familyId, activity).catch(() => undefined)
       return reply(family, rejected ? { rejected: true } : {})
     }
@@ -316,6 +324,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
       } else family = mergeHousehold(base, changes)
       await db().setJSON(`families/${id}`, family, { onlyIfNew: true })
       await db().setJSON(`users/${user.id}`, { familyId: id } satisfies UserLink)
+      await lineUp(family, family)
       return reply(family)
     }
 
@@ -363,6 +372,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
       })
       if (!family) return fail('That household no longer exists', 404)
       await db().setJSON(`users/${user.id}`, { familyId: family.id } satisfies UserLink)
+      if (!family.encrypted) await lineUp(family, changes)
       return reply(family, invite.box ? { inviteBox: { box: invite.box, epoch: invite.epoch } } : {})
     }
 
@@ -446,7 +456,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
         const prefs = cleanPrefs(body.prefs, rec.prefs)
         await savePush(user.id, { ...rec, devices, prefs })
         // Only say "on" once Apple has actually taken a notification for this phone.
-        const sent = await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get a heads-up when someone in your household changes something.' }, token)
+        const sent = await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get your to-do reminders, and a heads-up when someone in your household changes something.' }, token)
         if (!sent) {
           const now = await getPush(user.id)
           await savePush(user.id, { ...now, devices: (now.devices ?? []).filter((d) => d.token !== token) })
@@ -460,7 +470,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
       const subs = [...rec.subs.filter((s) => s.endpoint !== sub.endpoint), sub].slice(-10)
       const prefs = cleanPrefs(body.prefs, rec.prefs)
       await savePush(user.id, { ...rec, subs, prefs })
-      await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get a heads-up when someone in your household changes something.' }, sub.endpoint)
+      await sendTo(user.id, { title: 'Notifications are on', body: 'You’ll get your to-do reminders, and a heads-up when someone in your household changes something.' }, sub.endpoint)
       return json({ prefs, thisDevice: true })
     }
 
@@ -675,6 +685,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
       if (error === 'stale') return fail('Something changed while locking. Trying again…', 409)
       if (error) return fail(error, 403)
       await db().delete(`pending/${link.familyId}`).catch(() => undefined)
+      if (family) await lineUp(family, incoming)
       return reply(family)
     }
 
@@ -722,6 +733,7 @@ async function handle(req: Request, context: Context): Promise<Response> {
       })
       if (error === 'stale') return fail('Something changed while changing keys. Trying again…', 409)
       if (error) return fail(error, 403)
+      if (family) await lineUp(family, incoming)
       return reply(family)
     }
 

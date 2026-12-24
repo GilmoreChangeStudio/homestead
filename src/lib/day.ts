@@ -202,7 +202,8 @@ export function moveTo(t: Todo, to: TodoListName, today: string, tomorrow: strin
   const fresh = { done: false, doneAt: undefined }
   switch (to) {
     case 'anytime':
-      return { ...fresh, due: undefined, repeat: undefined }
+      // No day, so nothing to remind on.
+      return { ...fresh, due: undefined, repeat: undefined, remindAt: undefined }
     case 'today':
       return { ...fresh, due: today, repeat: undefined }
     case 'tomorrow':

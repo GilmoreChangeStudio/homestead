@@ -20,6 +20,8 @@ export interface Todo extends Base {
   repeat?: Repeat // recurring: checking it off moves `due` to the next date
   /** Who it's for: a grown-up's userId, or "kid:<kid id>". Sealed with the rest of the to-do. */
   assignee?: string
+  /** "HH:MM" on the day it's due: send a notification then. Sealed too; the server gets only the moment (see remind.ts). */
+  remindAt?: string
 }
 
 export interface Grocery extends Base {

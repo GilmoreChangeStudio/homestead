@@ -54,6 +54,8 @@ async function makeCases(): Promise<Case[]> {
     },
     // Nothing this phone can open: no words (the server's plain words show instead).
     { fid, ring, notes: [await seal('groceries', 'added', 'Bread', 'Kelli', 'groceries.2', other)], more: 0, expected: null },
+    // A to-do's reminder.
+    { fid, ring, notes: [await seal('todos', 'due', 'Call the dentist about moving the Thursday appointment to next week', '')], more: 0, expected: null },
   ]
 }
 
@@ -80,7 +82,7 @@ describe('sealed notes for the iPhone app', () => {
       writeFileSync(FIXTURE, JSON.stringify({ cases }, null, 2) + '\n')
     }
     const { cases } = JSON.parse(readFileSync(FIXTURE, 'utf8')) as { cases: Case[] }
-    expect(cases.length).toBeGreaterThanOrEqual(4)
+    expect(cases.length).toBeGreaterThanOrEqual(5)
     for (const c of cases) expect(composeOpened(await openCase(c), c.more)).toEqual(c.expected)
     expect(cases[2].expected?.body).not.toContain('Secret')
     expect(cases[3].expected).toBeNull()

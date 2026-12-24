@@ -33,6 +33,7 @@ import { activityFrom, itemName, type ActivityEntry, type NoteBody } from '../sh
 import { roleOf } from '../shared/access'
 import { COLLECTIONS, type Base, type Settings } from '../shared/model'
 import { openFamily, sealChanges } from './locked'
+import { withReminders } from './remind'
 
 // ---- Auth -----------------------------------------------------------------
 
@@ -336,7 +337,7 @@ export function rotateHousehold(): Promise<void> {
         const ring = newRing(fam.keys.epoch + 1)
         const keep = fam.members.filter((m) => m.userId === auth.user?.id || (m.fp && fam.keys!.have[m.userId]?.fp === m.fp))
         const all = store.allData()
-        const { payload, sent } = await sealChanges(all, locksWith(ring))
+        const { payload, sent } = await sealChanges(all, locksWith(ring), fam.id)
         try {
           const res = await api<FamilyResponse>('/api/family/rotate', {
             epoch: ring.epoch,
@@ -361,10 +362,10 @@ export function rotateHousehold(): Promise<void> {
 /** Seal what's going out, if the household is locked, along with locked notification notes. */
 async function prepare(changes: Partial<HouseholdData>): Promise<{ payload: unknown; sent: Partial<HouseholdData>; activity?: ActivityEntry[] }> {
   const fam = store.get().family
-  if (!fam?.encrypted) return { payload: changes as unknown, sent: changes }
+  if (!fam?.encrypted) return { payload: withReminders(changes) as unknown, sent: changes }
   const locks = await locksFor(fam.id, fam.keys)
   if (!locks) return { payload: {}, sent: {} }
-  const out = await sealChanges(changes, locks)
+  const out = await sealChanges(changes, locks, fam.id)
   const activity = fam.members.length > 1 && locks.ring ? await sealNotes(fam, out.sent, locks.ring) : []
   return { ...out, activity }
 }
@@ -451,7 +452,7 @@ export async function createFamily(name: string) {
   const id = uid()
   const ring = newRing()
   const all = store.allData()
-  const { payload, sent } = await sealChanges(all, locksWith(ring))
+  const { payload, sent } = await sealChanges(all, locksWith(ring), id)
   const me = auth.user!.id
   const res = await api<FamilyResponse>('/api/family/create', {
     id,
@@ -469,7 +470,7 @@ export const PENDING_JOIN_KEY = 'hs:joinkey'
 export async function joinFamily(code: string) {
   await keepHouseholdSettings(async () => {
     store.markAllDirty()
-    const res = await api<FamilyResponse>('/api/family/join', { code, changes: store.allData() })
+    const res = await api<FamilyResponse>('/api/family/join', { code, changes: withReminders(store.allData()) })
     // A locked household can't take this phone's lists until it has the keys: keep them waiting.
     await receive(res, res.family?.encrypted ? {} : store.allData())
     // An invite link carries the keys (after the #): open them and keep a copy sealed to my account.
@@ -541,7 +542,7 @@ export async function lockHousehold() {
     await syncNow({ full: true })
     if (store.get().family?.encrypted) return
     const all = store.allData()
-    const { payload, sent } = await sealChanges(all, locksWith(ring))
+    const { payload, sent } = await sealChanges(all, locksWith(ring), fam.id)
     try {
       const res = await api<FamilyResponse>('/api/family/lock', {
         wrap: await myWrap(ring, fam.id),

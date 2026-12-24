@@ -5,13 +5,13 @@
       "ring": {
         "epoch": 2,
         "keys": {
-          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
-          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
-          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
-          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
-          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
-          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
-          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+          "house.2": "gU81qJbUzAtuGilYIMUy/c6pTqol/dV6DIF0DS28uTs=",
+          "common.2": "MzuPTI8uUqTLmMEu8ZlR8CSVxL09VdjhfXygvsAOfzA=",
+          "kids.2": "8p2dQjRU6eZ/93T2EOYbNTGM/dJHYEf0oxOf5kw+l1o=",
+          "groceries.2": "a7MThYFZJg95+FpO1+z9W2pQDEIxCcBEJV4RX48Lsx8=",
+          "meals.2": "Ni1IrxiAffpHGm5yJkFkmz/R+UPE4TUMqlx4cFNA650=",
+          "notesShared.2": "apZc7+v2HMybgqgJDoXKG7Jgl7RK166cvzCbHaCRRvk=",
+          "eventsShared.2": "HdTUx5qfhNhKbvOUNHA0+Y0ct2s0x9wsVr9besy44Xs="
         }
       },
       "notes": [
@@ -19,7 +19,7 @@
           "t": "groceries",
           "kind": "added",
           "k": "groceries.2",
-          "e": "4QaPDcg9SoLA51D2ZpaUT0Fan7yA2ZhtzbSBR7tJdZ0DHLWRHj7aylPMsqkMI5+8i259QuihuQkYRjpdLQ=="
+          "e": "HseYu8rI/PsdbcpzGkpVVYlVR8IeeWrUvQ5Cdc4KMIiTE8dJfKm/hKto+DH2JBTFHtdldiIQUdis575lww=="
         }
       ],
       "more": 0,
@@ -33,13 +33,13 @@
       "ring": {
         "epoch": 2,
         "keys": {
-          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
-          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
-          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
-          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
-          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
-          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
-          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+          "house.2": "gU81qJbUzAtuGilYIMUy/c6pTqol/dV6DIF0DS28uTs=",
+          "common.2": "MzuPTI8uUqTLmMEu8ZlR8CSVxL09VdjhfXygvsAOfzA=",
+          "kids.2": "8p2dQjRU6eZ/93T2EOYbNTGM/dJHYEf0oxOf5kw+l1o=",
+          "groceries.2": "a7MThYFZJg95+FpO1+z9W2pQDEIxCcBEJV4RX48Lsx8=",
+          "meals.2": "Ni1IrxiAffpHGm5yJkFkmz/R+UPE4TUMqlx4cFNA650=",
+          "notesShared.2": "apZc7+v2HMybgqgJDoXKG7Jgl7RK166cvzCbHaCRRvk=",
+          "eventsShared.2": "HdTUx5qfhNhKbvOUNHA0+Y0ct2s0x9wsVr9besy44Xs="
         }
       },
       "notes": [
@@ -47,13 +47,13 @@
           "t": "todos",
           "kind": "added",
           "k": "house.2",
-          "e": "ReDdP6HKlcRk0A4WrKtdlocGMwenSyz+pxZPPxuNyZjFLz9r66RrAGJAWPQjI+tDNkYLDrPEk3N2ng+t9uYD8gKtHNfu"
+          "e": "WChy7eXofq/g+u8U2bJ1BOyegF9JidsSBkWKgSHPizZ/2Z4roKc5A2u8IEOpYHW9NCiX7l4LZQoE+y1tjkpd/3/jLuIi"
         },
         {
           "t": "todos",
           "kind": "added",
           "k": "house.2",
-          "e": "erqldTbZRs7vKhuoNhxdHRLS5iyEkxPA2ta9a3Dsg28+crvruZKj+jWRKvo3sB1dOuXjRzXUBb/QK1viyL0TB+OQlkep5e/oYzSsd4M="
+          "e": "Gxv0SYhe6hRXsYttzOW3UQnaGpbDhG0kIvLFYJnVRuPPXerC7W0cr+bZ8KVmqv3UY9ydJA1p5QYtr/cWYEZq9ClS3feV3ev54S7vdWA="
         }
       ],
       "more": 3,
@@ -67,13 +67,13 @@
       "ring": {
         "epoch": 2,
         "keys": {
-          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
-          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
-          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
-          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
-          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
-          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
-          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+          "house.2": "gU81qJbUzAtuGilYIMUy/c6pTqol/dV6DIF0DS28uTs=",
+          "common.2": "MzuPTI8uUqTLmMEu8ZlR8CSVxL09VdjhfXygvsAOfzA=",
+          "kids.2": "8p2dQjRU6eZ/93T2EOYbNTGM/dJHYEf0oxOf5kw+l1o=",
+          "groceries.2": "a7MThYFZJg95+FpO1+z9W2pQDEIxCcBEJV4RX48Lsx8=",
+          "meals.2": "Ni1IrxiAffpHGm5yJkFkmz/R+UPE4TUMqlx4cFNA650=",
+          "notesShared.2": "apZc7+v2HMybgqgJDoXKG7Jgl7RK166cvzCbHaCRRvk=",
+          "eventsShared.2": "HdTUx5qfhNhKbvOUNHA0+Y0ct2s0x9wsVr9besy44Xs="
         }
       },
       "notes": [
@@ -81,25 +81,25 @@
           "t": "groceries",
           "kind": "got",
           "k": "groceries.2",
-          "e": "j/5bv39T5QFR/yZJ14R3rzqdxT6fh2mfMqv6mtPV3w/ydpIWkjG/RYagIUaT+L49fEuik8u0KliK"
+          "e": "3zYSk3/RNdhtyxGuoJ4QWZNGW2X1akN151qv03z+QN9igw6llM5PyzACZ1yil8haXWpTSpzplR0U"
         },
         {
           "t": "meals",
           "kind": "planned",
           "k": "meals.2",
-          "e": "bZ50Sq9PcvLgmDYnsvopHjkCDDhwi0veK3nAP6tfvEdhHE3I855XUY5Pf0IdS7NPGuUDc2KQLI43u1+3dbHNuIpP"
+          "e": "naXWCxuSN7QLgCgBkLhAt6qXUJniCZ7djOtBZJ+NSEFtA5dq8tS0yWTPkhOQPFBesmPAUm9G6T5Iunrh0tmDMxRN"
         },
         {
           "t": "notes",
           "kind": "added",
           "k": "house.2",
-          "e": "cE5hs8CkblZQ7BsmMRJ5uUSWTqccNSQyf/8RlRzFd/h68B6TPPpVmBJavsEj25y/4N2FO72iPq0uOPYxS7JKrFCf1C4bIC3+FOagAdVSdpBh8d8vlZuHfos/D/rFkaiHW5cRCr6hi0J0cBa316g9Wkz4GR0="
+          "e": "djsykBIL8ZmIV1sPO7jDXr1gkoNRuSdj9WnW5ukBqjTn/YIskMjbLLEVqY4ocdbqQ+qNJSoKl4rtv87vjmkE+YkeRCoD4jT59Z+mpkFLjtyQOR1D/qtrtCmiEeZt67QNa0fr83NLHSPy9j+81FEPsOtdAc0="
         },
         {
           "t": "events",
           "kind": "added",
           "k": "eventsShared.2",
-          "e": "SadkIXvbJQYJ9ifJ7kePIZp/tLJN59KYl87l1x/j799IXyEo+3HumBEJVwhuFVn3pd8zWN80jXIoEbKT"
+          "e": "gz0x6GcDkaumOoPPhxx75C1xNeb7qQOi/Qd4cR0Z8BWuYgN+EpyYNMj8HntlztwR71bdRx3VLHb3NZwf"
         }
       ],
       "more": 0,
@@ -113,13 +113,13 @@
       "ring": {
         "epoch": 2,
         "keys": {
-          "house.2": "Bre+UU+dWj+ARaQh4zKm7iJY4Fom4KbGo2Yziuf6EQA=",
-          "common.2": "8OsXvxiKHV99QlFn3OsnGYuRa+fLYUesQNQuN65SKHI=",
-          "kids.2": "H4vq9Xg3GHgp0fqg2fHvJpmvLkimNC6jGGzqki1+NY8=",
-          "groceries.2": "gEhzRj0+UUfpqyl9fVYcHEjsU/uj3J1eEncrDdeAsKI=",
-          "meals.2": "fn6ERUjXVQrd+S6vJaD35PGuYIUoiFfnj6ZVbaonVzs=",
-          "notesShared.2": "Ij6mMA01DmyZF5a94w0M3H0jztzlbWJMwmu78Wvw61E=",
-          "eventsShared.2": "kslPhwbr3083S/QiZa51/uMZ8HJK2R/xYE98Ju/gtIM="
+          "house.2": "gU81qJbUzAtuGilYIMUy/c6pTqol/dV6DIF0DS28uTs=",
+          "common.2": "MzuPTI8uUqTLmMEu8ZlR8CSVxL09VdjhfXygvsAOfzA=",
+          "kids.2": "8p2dQjRU6eZ/93T2EOYbNTGM/dJHYEf0oxOf5kw+l1o=",
+          "groceries.2": "a7MThYFZJg95+FpO1+z9W2pQDEIxCcBEJV4RX48Lsx8=",
+          "meals.2": "Ni1IrxiAffpHGm5yJkFkmz/R+UPE4TUMqlx4cFNA650=",
+          "notesShared.2": "apZc7+v2HMybgqgJDoXKG7Jgl7RK166cvzCbHaCRRvk=",
+          "eventsShared.2": "HdTUx5qfhNhKbvOUNHA0+Y0ct2s0x9wsVr9besy44Xs="
         }
       },
       "notes": [
@@ -127,11 +127,39 @@
           "t": "groceries",
           "kind": "added",
           "k": "groceries.2",
-          "e": "Q7cL+n9awiNszLvXMxSfrs03QjV2i9Bptzy6UW+AsTXPnK4iTVWfzIr5TB6CBlMnCfQVnb7p9JSQFw=="
+          "e": "9lTmndgQeOnEtJRQXQjz+EeqosvjTzh43GYDHRV5fYMenRBo3qMynrl07pbE3+B7sKS39Tj9YOs5PA=="
         }
       ],
       "more": 0,
       "expected": null
+    },
+    {
+      "fid": "fam-test-1",
+      "ring": {
+        "epoch": 2,
+        "keys": {
+          "house.2": "gU81qJbUzAtuGilYIMUy/c6pTqol/dV6DIF0DS28uTs=",
+          "common.2": "MzuPTI8uUqTLmMEu8ZlR8CSVxL09VdjhfXygvsAOfzA=",
+          "kids.2": "8p2dQjRU6eZ/93T2EOYbNTGM/dJHYEf0oxOf5kw+l1o=",
+          "groceries.2": "a7MThYFZJg95+FpO1+z9W2pQDEIxCcBEJV4RX48Lsx8=",
+          "meals.2": "Ni1IrxiAffpHGm5yJkFkmz/R+UPE4TUMqlx4cFNA650=",
+          "notesShared.2": "apZc7+v2HMybgqgJDoXKG7Jgl7RK166cvzCbHaCRRvk=",
+          "eventsShared.2": "HdTUx5qfhNhKbvOUNHA0+Y0ct2s0x9wsVr9besy44Xs="
+        }
+      },
+      "notes": [
+        {
+          "t": "todos",
+          "kind": "due",
+          "k": "house.2",
+          "e": "JeoSQiSW75FdrazfA0PLwl7nPks0mfPRcTo6JQWK9zlt4QkRxPy1apnypO50gUH7KVcnEjqKvN340A8j3fJPvRiSjPpQLUOFWniQ5NsKaWk4u5UG6+DXQJnnbXcPq/Gn/zQpw3OC0slJAYTOmU5DrI5BlA=="
+        }
+      ],
+      "more": 0,
+      "expected": {
+        "title": "Reminder",
+        "body": "Call the dentist about moving the Thursday appointment to next week"
+      }
     }
   ]
 }

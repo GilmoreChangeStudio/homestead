@@ -184,7 +184,10 @@ export const store = {
   },
   /** Put back an item that needs sealing again, without changing it. */
   reseal(c: CollectionName, item: Base) {
-    state = { ...state, [c]: { ...state[c], [item.id]: item }, dirty: { ...state.dirty, [`${c}:${item.id}`]: true } }
+    const key = `${c}:${item.id}`
+    const prev = state.prev ?? {}
+    // Remember it as it is, so nobody is told it was just added.
+    state = { ...state, [c]: { ...state[c], [item.id]: item }, dirty: { ...state.dirty, [key]: true }, prev: key in prev ? prev : { ...prev, [key]: item } }
     emit(true)
   },
   /** Signing out keeps nothing from the household on this device. */

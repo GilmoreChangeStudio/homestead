@@ -16,6 +16,7 @@ describe('notification wording in the service worker', () => {
     [[n('groceries', 'got', 'Eggs'), n('todos', 'done', 'Pay the water bill', 'Kelli'), n('meals', 'planned', 'Tacos tonight')], 0],
     [[n('notes', 'added', '“Pickup moved to 3:15”'), n('events', 'added', 'Dentist, Dec 9', 'Sam')], 5],
     [[n('groceries', 'added', 'A very long grocery item name that goes on and on and on')], 0],
+    [[n('todos', 'due', 'Call the dentist', '')], 0],
     [[], 0],
   ]
   it.each(cases)('matches the app (%#)', (notes, more) => {

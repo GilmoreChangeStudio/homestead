@@ -1,4 +1,5 @@
 import { COLLECTIONS, HELPER_SECTIONS, type Base, type CollectionName, type HelperSection, type HouseholdData, type Member, type Note, type HomeEvent, type Role } from './model.ts'
+import { cleanReminder, type Reminder } from './remind.ts'
 
 // End-to-end encryption: what the server stores for a locked household.
 //
@@ -8,6 +9,7 @@ import { COLLECTIONS, HELPER_SECTIONS, type Base, type CollectionName, type Help
 // the server never sees.
 
 export interface Envelope extends Base {
+  rem?: Reminder // when to send a to-do's reminder, with its words sealed
   k?: string // which key sealed it, e.g. "groceries.1", or "me" for a "Just me" item
   e?: string // base64 of iv + ciphertext; absent only on a delete
   by?: string
@@ -60,7 +62,7 @@ export function keyNameFor(c: CollectionName | 'settings', item: Partial<Note & 
 }
 
 /** Fields the server may read. Everything else is inside `e`. */
-export const OPEN_FIELDS = ['id', 'updatedAt', 'deleted', 'ownerOnly', 'forHelpers', 'by', 'k', 'e'] as const
+export const OPEN_FIELDS = ['id', 'updatedAt', 'deleted', 'ownerOnly', 'forHelpers', 'by', 'k', 'e', 'rem'] as const
 
 const MAX_SEALED = 12_000
 
@@ -74,6 +76,8 @@ function cleanEnvelope(id: string, v: unknown): Envelope | null {
   if (r.forHelpers === true) out.forHelpers = true
   if (typeof r.k === 'string' && r.k.length <= 32) out.k = r.k
   if (typeof r.e === 'string' && r.e.length <= MAX_SEALED && /^[A-Za-z0-9+/=]*$/.test(r.e)) out.e = r.e
+  const rem = out.deleted ? undefined : cleanReminder(r.rem)
+  if (rem) out.rem = rem
   // A live item must be sealed. Only a delete may travel without contents.
   if (!out.deleted && !(out.k && out.e)) return null
   return out
