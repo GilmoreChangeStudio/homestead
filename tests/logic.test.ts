@@ -1,3 +1,4 @@
+import { remindTimes } from '../src/lib/remind'
 import { describe, expect, it } from 'vitest'
 import { guessAisle } from '../src/lib/aisles'
 import { headsUp, outfitFor, summarize, type DayConditions } from '../src/lib/outfit'
@@ -428,5 +429,28 @@ describe('recipes', () => {
   it('refuses a recipe too long to be saved locked, counting bytes', () => {
     expect(mealFits({ ...chili, recipeText: 'a'.repeat(5000) })).toBe(true)
     expect(mealFits({ ...chili, recipeText: 'é'.repeat(5000) })).toBe(false)
+  })
+})
+
+describe('when a reminder goes off', () => {
+  const at = (s: string) => new Date(`${s}:00`).getTime()
+  const todo = (extra: object) => ({ id: 'x', updatedAt: 1, title: 'x', done: false, due: '2026-12-24', remindAt: '16:30', ...extra })
+  const times = (extra: object, now: string) => remindTimes(todo(extra), at(now)).map((m) => new Date(m * 60_000).getTime())
+  it('is its day and time, once', () => {
+    expect(times({}, '2026-12-24T09:00')).toEqual([at('2026-12-24T16:30')])
+    expect(times({}, '2026-12-24T16:30')).toEqual([])
+    expect(times({ done: true }, '2026-12-24T09:00')).toEqual([])
+    expect(times({ due: undefined }, '2026-12-24T09:00')).toEqual([])
+    expect(times({ remindAt: undefined }, '2026-12-24T09:00')).toEqual([])
+  })
+  it('follows the repeat, from the next day that counts', () => {
+    expect(times({ repeat: 'weekdays' }, '2026-12-24T17:00').slice(0, 2)).toEqual([at('2026-12-25T16:30'), at('2026-12-28T16:30')])
+    // Weeks overdue: carries on from today, not from way back.
+    expect(times({ repeat: 'daily', due: '2026-12-01' }, '2026-12-24T09:00')[0]).toBe(at('2026-12-24T16:30'))
+    expect(times({ repeat: 'daily' }, '2026-12-24T09:00')).toHaveLength(30)
+  })
+  it('stays at the same clock time when the clocks change', () => {
+    const all = times({ repeat: 'daily', due: '2027-03-01' }, '2027-03-01T09:00')
+    expect(new Set(all.map((ms) => new Date(ms).getHours()))).toEqual(new Set([16]))
   })
 })

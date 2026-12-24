@@ -1,6 +1,7 @@
 import type { Envelope } from '../shared/envelope'
-import { COLLECTIONS, type Base, type CollectionName, type FamilyDoc, type HouseholdData, type Settings } from '../shared/model'
+import { COLLECTIONS, type Base, type CollectionName, type FamilyDoc, type HouseholdData, type Settings, type Todo } from '../shared/model'
 import { openItem, sealItem, type Locks } from './crypto'
+import { needsReminder, sealedReminderFor } from './remind'
 
 // Turning household data into sealed envelopes and back, for locked households.
 
@@ -8,7 +9,7 @@ import { openItem, sealItem, type Locks } from './crypto'
  * Seal outgoing changes. Anything this phone can't seal yet (no key for it)
  * is left out of `sent`, so it stays waiting on the phone.
  */
-export async function sealChanges(changes: Partial<HouseholdData>, locks: Locks) {
+export async function sealChanges(changes: Partial<HouseholdData>, locks: Locks, familyId: string) {
   const payload: Record<string, unknown> = {}
   const sent: Partial<HouseholdData> = {}
   for (const c of COLLECTIONS) {
@@ -19,6 +20,10 @@ export async function sealChanges(changes: Partial<HouseholdData>, locks: Locks)
     for (const [id, item] of Object.entries(map)) {
       const env = await sealItem(c, item, locks)
       if (!env) continue
+      if (c === 'todos') {
+        const rem = await sealedReminderFor(item as unknown as Todo, locks, familyId)
+        if (rem) env.rem = rem
+      }
       out[id] = env
       ok[id] = item
     }
@@ -54,10 +59,17 @@ export async function openFamily(server: FamilyDoc, locks: Locks, current: House
   for (const c of COLLECTIONS) {
     const map: Record<string, Base> = {}
     const mine = current[c] as Record<string, Base>
+    /** Keep an opened item, or send it again if its reminder needs it. */
+    const keep = (id: string, raw: Envelope, item: Base) => {
+      map[id] = item
+      if (c !== 'todos' || current.dirty?.[`todos:${id}`] || !needsReminder(raw, item as Todo, locks)) return
+      map[id] = { ...item, updatedAt: item.updatedAt + 1 }
+      reseal.push({ c, item: map[id] })
+    }
     for (const [id, raw] of Object.entries(server[c] as Record<string, Envelope>)) {
       const have = mine[id]
       if (have && have.updatedAt === raw.updatedAt && !!have.deleted === !!raw.deleted) {
-        map[id] = raw.by ? { ...have, by: raw.by } as Base : have
+        keep(id, raw, raw.by ? ({ ...have, by: raw.by } as Base) : have)
         continue
       }
       if (!raw.e && !raw.deleted) {
@@ -71,7 +83,7 @@ export async function openFamily(server: FamilyDoc, locks: Locks, current: House
       }
       const item = await openItem<Base>(c, raw, locks)
       if (item) {
-        map[id] = item
+        keep(id, raw, item)
         continue
       }
       locked++

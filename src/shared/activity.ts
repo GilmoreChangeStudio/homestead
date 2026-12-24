@@ -204,7 +204,7 @@ export function summarize(
 /** One opened note from a locked household, ready to word. */
 export interface OpenedNote {
   type: NotifyType
-  kind: ActivityKind
+  kind: ActivityKind | 'due' // 'due': a to-do's reminder
   name: string
   who: string
 }
@@ -226,6 +226,8 @@ const EMOJI: Record<NotifyType, string> = { groceries: '🛒', todos: '✅', mea
  * tests/notify.test.ts checks the two agree.
  */
 export function composeOpened(notes: OpenedNote[], more = 0): { title: string; body: string } | null {
+  // A reminder always comes on its own.
+  if (notes.length === 1 && notes[0].kind === 'due') return notes[0].name ? { title: 'Reminder', body: clip(notes[0].name, 160) } : null
   const groups = new Map<string, string[]>()
   const types = new Map<string, NotifyType>()
   const who: string[] = []

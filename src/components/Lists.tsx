@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AISLES } from '../lib/aisles'
-import { completion, dayPill, laterDays, listOf, moveTo, nextWeekday, REPEAT_LABELS, repeatLabel, TODO_LISTS, weekdayName, WEEKDAYS_SHORT, type TodoListName } from '../lib/day'
+import { completion, dayPill, formatTime, laterDays, listOf, moveTo, nextWeekday, REPEAT_LABELS, repeatLabel, TODO_LISTS, weekdayName, WEEKDAYS_SHORT, type TodoListName } from '../lib/day'
 import { live, store, uid, useStore } from '../lib/store'
 import type { Grocery, Repeat, Todo } from '../shared/model'
 import { addGrocery } from '../lib/groceries'
@@ -8,6 +8,7 @@ import { splitItem } from '../lib/ingredients'
 import { useAccess } from '../lib/access'
 import { PageHead } from './PageHead'
 import type { Go } from './Today'
+import { defaultRemindAt, RemindDetails, RemindSwitch } from './Remind'
 import { AssigneePicker, AssigneeTag } from './Assign'
 import { useAssignees } from '../lib/people'
 import { Check, Lock, dueLabel, Sheet, Switch, todayStr, tomorrowStr, ymd } from './ui'
@@ -82,6 +83,7 @@ function TodoList({ initial }: { initial?: Bucket }) {
   const [laterDay, setLaterDay] = useState('')
   const [forWho, setForWho] = useState<string | undefined>()
   const [picking, setPicking] = useState(false)
+  const [remindAt, setRemindAt] = useState<string | undefined>()
   const [editing, setEditing] = useState<Todo | null>(null)
   const [moved, setMoved] = useState<Moved | null>(null)
   useEffect(() => {
@@ -140,6 +142,10 @@ function TodoList({ initial }: { initial?: Bucket }) {
     return [...g.entries()]
   }, [groups.upcoming])
 
+  // The day a new to-do lands on, if any.
+  const newDue =
+    bucket === 'repeats' ? (weeklyKind ? nextWeekday(today, repeatDow) : today) : bucket === 'upcoming' ? pickedDay : nowWhen === 'today' ? today : undefined
+  const newRepeat = bucket === 'repeats' ? repeatKind : undefined
   const add = () => {
     const title = text.trim()
     if (!title) return
@@ -148,13 +154,14 @@ function TodoList({ initial }: { initial?: Bucket }) {
       updatedAt: 0,
       title,
       done: false,
-      due:
-        bucket === 'repeats' ? (weeklyKind ? nextWeekday(today, repeatDow) : today) : bucket === 'upcoming' ? pickedDay : nowWhen === 'today' ? today : undefined,
-      repeat: bucket === 'repeats' ? repeatKind : undefined,
+      due: newDue,
+      repeat: newRepeat,
+      remindAt: newDue ? remindAt : undefined,
       // In "Mine", a new to-do is yours unless you picked someone, so it doesn't vanish.
       assignee: forWho ?? (mine ? access.userId : undefined),
     })
     setText('')
+    setRemindAt(undefined)
   }
 
   return (
@@ -240,14 +247,22 @@ function TodoList({ initial }: { initial?: Bucket }) {
           ))}
         </div>
       )}
-      {canAssign && (
+      {(canAssign || newDue) && (
         <div className="pills" style={{ margin: '4px 0 8px' }}>
           {canAssign && (
             <button aria-pressed={!!forWho} aria-expanded={picking} onClick={() => setPicking(!picking)} className="small">
               👤 {forLabel ? `For ${forLabel === 'Me' ? 'me' : forLabel}` : 'Assign'}
             </button>
           )}
+          {newDue && (
+            <button aria-pressed={!!remindAt} onClick={() => setRemindAt(remindAt ? undefined : defaultRemindAt(newDue))} className="small">
+              ⏰ {remindAt ? formatTime(remindAt) : 'Remind'}
+            </button>
+          )}
         </div>
+      )}
+      {newDue && remindAt && (
+        <RemindDetails value={remindAt} onChange={setRemindAt} todo={{ due: newDue, repeat: newRepeat, assignee: forWho ?? (mine ? access.userId : undefined) }} />
       )}
       {canAssign && picking && (
         <AssigneePicker
@@ -344,6 +359,7 @@ function RepeatRow({ t, today, onEdit }: { t: Todo; today: string; onEdit: () =>
         {t.ownerOnly && <Lock />}
         <span className={`sub${next?.late && !doneToday ? ' late' : !doneToday && next?.text === 'Today' ? ' soon' : ''}`}>
           ↻ {repeatLabel(t)} · {when}
+          {t.remindAt && ` · ⏰ ${formatTime(t.remindAt)}`}
         </span>
       </span>
       <AssigneeTag id={t.assignee} />
@@ -358,6 +374,7 @@ function TodoRow({ t, onEdit, inBucket }: { t: Todo; onEdit: () => void; inBucke
   // Inside the Today or Tomorrow list, saying "Today" again is noise; overdue still shows.
   const label = dueLabel(t.due)
   const due = inBucket && !label?.late ? undefined : label
+  const bell = t.due && t.remindAt ? `⏰ ${formatTime(t.remindAt)}` : ''
   return (
     <li className={`row${t.done ? ' done' : ''}`}>
       <Check
@@ -368,9 +385,9 @@ function TodoRow({ t, onEdit, inBucket }: { t: Todo; onEdit: () => void; inBucke
       <span className="txt" onClick={onEdit} style={{ cursor: 'pointer' }}>
         {t.title}
         {t.ownerOnly && <Lock />}
-        {(due || t.repeat) && !t.done && (
+        {(due || t.repeat || bell) && !t.done && (
           <span className={`sub${due?.late ? ' late' : ''}`}>
-            {[due?.text, t.repeat && `↻ ${repeatLabel(t)}`].filter(Boolean).join(' · ')}
+            {[due?.text, bell, t.repeat && `↻ ${repeatLabel(t)}`].filter(Boolean).join(' · ')}
           </span>
         )}
       </span>
@@ -387,7 +404,7 @@ interface Moved {
   to: TodoListName
   /** Shown instead of the list's name, e.g. "Thu, Dec 18". */
   label?: string
-  prev: Pick<Todo, 'due' | 'repeat' | 'done' | 'doneAt'>
+  prev: Pick<Todo, 'due' | 'repeat' | 'remindAt' | 'done' | 'doneAt'>
   at: number
 }
 
@@ -486,20 +503,21 @@ function EditTodo({ todo, onClose, onMoved }: { todo: Todo; onClose: () => void;
   const access = useAccess()
   const [mine, setMine] = useState(!!todo.ownerOnly)
   const [assignee, setAssignee] = useState<string | undefined>(todo.assignee)
+  const [remindAt, setRemindAt] = useState<string | undefined>(todo.remindAt)
   const save = () => {
-    // A repeating to-do needs a date to repeat from.
-    const d = due || (repeat ? todayStr() : '')
+    // A repeating to-do needs a date to repeat from, and a reminder needs a day to go off on.
+    const d = due || (repeat || remindAt ? todayStr() : '')
     // A "Just me" to-do never leaves this phone, so it can only be yours.
     const who = mine && assignee && assignee !== access.userId && !assignee.startsWith('kid:') ? undefined : assignee
     if (title.trim())
-      store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat, ownerOnly: mine ? access.userId : undefined, assignee: who })
+      store.update('todos', todo.id, { title: title.trim(), due: d || undefined, repeat, remindAt, ownerOnly: mine ? access.userId : undefined, assignee: who })
     onClose()
   }
   const move = (to: TodoListName, day?: string) => {
     const patch = moveTo(todo, to, todayStr(), tomorrowStr(), day)
     store.update('todos', todo.id, { ...patch, ...(title.trim() && title.trim() !== todo.title ? { title: title.trim() } : {}) })
     const label = to === 'later' && patch.due ? new Date(`${patch.due}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }) : undefined
-    onMoved?.({ id: todo.id, to, label, prev: { due: todo.due, repeat: todo.repeat, done: todo.done, doneAt: todo.doneAt }, at: Date.now() })
+    onMoved?.({ id: todo.id, to, label, prev: { due: todo.due, repeat: todo.repeat, remindAt: todo.remindAt, done: todo.done, doneAt: todo.doneAt }, at: Date.now() })
     onClose()
   }
   return (
@@ -526,6 +544,11 @@ function EditTodo({ todo, onClose, onMoved }: { todo: Todo; onClose: () => void;
           </button>
         ))}
       </div>
+      <RemindSwitch
+        value={remindAt}
+        onChange={setRemindAt}
+        todo={{ due: due || todayStr(), repeat, assignee, ownerOnly: mine ? access.userId : undefined }}
+      />
       {!mine && <AssigneePicker value={assignee} onChange={setAssignee} />}
       {access.inFamily && (
         <PrivateSwitch on={mine} onChange={setMine} what="to-do" />

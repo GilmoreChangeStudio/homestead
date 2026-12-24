@@ -5,6 +5,7 @@ import { roleOf, visibleCollections } from '../../src/shared/access.ts'
 import { keyNamesFor } from '../../src/shared/envelope.ts'
 import { db, getPush, hasDevices, sendTo, vapidReady, type Pending } from '../lib/push.ts'
 import { apnsReady } from '../lib/apns.ts'
+import { sendDueReminders } from '../lib/reminders.ts'
 
 /**
  * For a locked household this server can't read the notes, so it picks the
@@ -51,6 +52,8 @@ function todayIn(tz?: string) {
 
 export default async () => {
   if (!vapidReady() && !apnsReady()) return
+  // To-do reminders are due at a set minute, so they go first. A problem with them mustn't hold up the rest.
+  await sendDueReminders().catch((e) => console.error('[reminders]', e))
   const { blobs } = await db().list({ prefix: 'pending/' })
   const now = Date.now()
   for (const { key } of blobs) {

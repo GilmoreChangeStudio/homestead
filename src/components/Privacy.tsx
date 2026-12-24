@@ -45,7 +45,8 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
 
         <h4>Notifications</h4>
         <p>
-          Only if you turn them on. They’re a short summary of what someone else changed, opened on your phone, so we can’t read them.
+          Only if you turn them on. They’re a short summary of what someone else changed, or a to-do you asked to be reminded of, opened on your phone, so we
+          can’t read them. For a reminder we do know the time it’s due and whose phone it goes to.
           They can show item names on your lock screen. You choose which kinds you get, per phone.
         </p>
 

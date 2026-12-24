@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, uid, live, useStore } from '../lib/store'
 import { addGrocery } from '../lib/groceries'
 import { useAccess } from '../lib/access'
-import { scheduleOf } from '../lib/day'
+import { formatTime, scheduleOf } from '../lib/day'
 import { dinnerLabel, nextDays } from '../lib/meals'
 import { BreakSheet } from './Breaks'
 import { EventEditor } from './ComingUp'
 import { planDinner } from './Dinners'
+import { RemindSwitch } from './Remind'
 import { todayStr, tomorrowStr } from './ui'
 
 export type Kind = 'todo' | 'grocery' | 'dinner' | 'event' | 'break' | 'note'
@@ -40,7 +41,9 @@ export function QuickAdd({ onClose, initial }: { onClose: () => void; initial?: 
   const [text, setText] = useState('')
   const [saved, setSaved] = useState<string | null>(null)
   const [when, setWhen] = useState<'today' | 'tomorrow' | 'anytime'>('today')
+  const [remindAt, setRemindAt] = useState<string | undefined>()
   const today = todayStr()
+  const due = when === 'today' ? today : when === 'tomorrow' ? tomorrowStr() : undefined
   const week = useMemo(() => nextDays(new Date(`${today}T12:00:00`), 7), [today])
   const plan = useStore((s) => s.plan)
   const mealsMap = useStore((s) => s.meals)
@@ -88,16 +91,17 @@ export function QuickAdd({ onClose, initial }: { onClose: () => void; initial?: 
     const t = text.trim()
     if (!t || !kind) return
     if (kind === 'todo')
-      store.upsert('todos', { id: uid(), updatedAt: 0, title: t, done: false, due: when === 'today' ? today : when === 'tomorrow' ? tomorrowStr() : undefined })
+      store.upsert('todos', { id: uid(), updatedAt: 0, title: t, done: false, due, remindAt: due && remindAt })
     if (kind === 'grocery')
       for (const name of t.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))
         addGrocery(name)
     if (kind === 'note') store.upsert('notes', { id: uid(), updatedAt: 0, text: t, createdAt: Date.now(), forHelpers: access.helper || undefined })
     if (kind === 'dinner') planDinner(day, { text: t })
     setText('')
+    setRemindAt(undefined)
     setSaved(
       kind === 'todo'
-        ? `Added for ${when}`
+        ? `Added for ${when}${due && remindAt ? `, reminder at ${formatTime(remindAt)}` : ''}`
         : kind === 'grocery'
           ? 'On the grocery list'
           : kind === 'dinner'
@@ -190,6 +194,7 @@ export function QuickAdd({ onClose, initial }: { onClose: () => void; initial?: 
             }
             aria-label="What to add"
           />
+          {kind === 'todo' && due && <RemindSwitch value={remindAt} onChange={setRemindAt} todo={{ due }} />}
           <div className="qa-actions">
             {saved && <span className="ok">✓ {saved}</span>}
             <button className="btn" style={{ marginLeft: 'auto' }} disabled={!text.trim()} onClick={save}>

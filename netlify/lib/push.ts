@@ -94,6 +94,9 @@ export interface Message {
   more?: number
 }
 
+/** Waiting notifications with the same topic replace each other: up to 32 URL-safe characters. */
+const topicOf = (tag = 'household') => tag.replace(/[^\w-]/g, '').slice(0, 32) || 'household'
+
 /** Send to every phone this person turned notifications on for. Drops phones that have gone away. */
 export async function sendTo(userId: string, msg: Message, only?: string) {
   const rec = await getPush(userId)
@@ -105,7 +108,7 @@ export async function sendTo(userId: string, msg: Message, only?: string) {
   await Promise.all([
     ...subs.map(async (s) => {
       try {
-        await webpush.sendNotification(s, JSON.stringify({ ...msg, url: msg.url ?? '/' }), { TTL: 6 * 3600, urgency: 'normal', topic: 'household' })
+        await webpush.sendNotification(s, JSON.stringify({ ...msg, url: msg.url ?? '/' }), { TTL: 6 * 3600, urgency: 'normal', topic: topicOf(msg.tag) })
         sent++
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode

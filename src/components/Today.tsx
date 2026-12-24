@@ -719,7 +719,7 @@ function TodoCard({ todos, go, title = 'Today' }: { todos: Todo[]; go: Go; title
                   {t.title}
                   {t.ownerOnly && <Lock />}
                   {t.repeat && <span className="repeat" aria-label="repeats"> ↻</span>}
-                  {due && due.late && <span className="sub late">{due.text}</span>}
+                  {due && due.late ? <span className="sub late">{due.text}</span> : t.remindAt && <span className="sub">⏰ {formatTime(t.remindAt)}</span>}
                 </span>
                 <AssigneeTag id={t.assignee} />
               </li>

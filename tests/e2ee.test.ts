@@ -818,6 +818,149 @@ describe('notifications for locked households', () => {
   })
 })
 
+describe('to-do reminders', () => {
+  /** Two grown-ups in a locked household, each with a phone that takes notifications. */
+  async function couple() {
+    process.env.VAPID_PUBLIC_KEY = 'x'
+    process.env.VAPID_PRIVATE_KEY = 'x'
+    pushed.length = 0
+    const ana = await phone('ana', 'Ana')
+    await setUp(ana)
+    await on(ana, ({ sync }) => sync.createFamily('Home'))
+    const ben = await phone('ben', 'Ben')
+    await setUp(ben)
+    const invite = await on(ana, ({ sync }) => sync.createInvite('household'))
+    await on(ben, async ({ sync }) => {
+      sessionStorage.setItem(sync.PENDING_JOIN_KEY, invite.key!)
+      await sync.joinFamily(invite.code)
+    })
+    await on(ana, ({ sync }) => sync.syncNow())
+    const { getPush, savePush } = await import('../netlify/lib/push')
+    for (const id of ['ana', 'ben']) await savePush(id, { ...(await getPush(id)), subs: [{ endpoint: id, keys: { p256dh: 'p', auth: 'a' }, addedAt: 1 }] })
+    const { sendDueReminders } = await import('../netlify/lib/reminders')
+    return { ana, ben, run: sendDueReminders }
+  }
+  /** A time two hours from now, as the app would store it. */
+  const soon = () => {
+    const d = new Date(Math.ceil(Date.now() / 60_000) * 60_000 + 2 * 3600_000)
+    const p = (n: number) => String(n).padStart(2, '0')
+    return { minute: d.getTime() / 60_000, due: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, remindAt: `${p(d.getHours())}:${p(d.getMinutes())}` }
+  }
+  const add = (p: Phone, id: string, title: string, extra: Record<string, unknown>) =>
+    on(p, async ({ store, sync }) => {
+      store.store.upsert('todos', t(id, title, extra) as never)
+      await sync.syncNow()
+    })
+  const open = async (p: Phone, i = 0) => {
+    const { loadServiceWorker } = await import('./sw-harness')
+    return loadServiceWorker({ indexedDB: p.idb }).__openSealed(pushed[i].payload)
+  }
+  const markers = () => [...env.blobs.keys()].filter((k) => k.startsWith('remind/'))
+
+  it('reach every grown-up on time, once, with words the server never saw', async () => {
+    const { ana, ben, run } = await couple()
+    const { minute, ...when } = soon()
+    await add(ana, 'r1', 'Call the dentist', when)
+    await run(minute - 1)
+    expect(pushed).toHaveLength(0)
+    await Promise.all([run(minute), run(minute)])
+    await run(minute + 1)
+    expect(pushed.map((x) => x.endpoint).sort()).toEqual(['ana', 'ben'])
+    expect(JSON.stringify(pushed) + serverText()).not.toContain('dentist')
+    expect(await open(ana)).toEqual({ title: 'Reminder', body: 'Call the dentist' })
+    expect(await open(ben)).toEqual({ title: 'Reminder', body: 'Call the dentist' })
+    expect(markers()).toEqual([])
+  })
+
+  it('go only to the person it is for, and "Just me" ones only to their owner', async () => {
+    const { ana, run } = await couple()
+    const { minute, ...when } = soon()
+    await add(ana, 'r1', 'Pick up the cake', { ...when, assignee: 'ben' })
+    await run(minute)
+    expect(pushed.map((x) => x.endpoint)).toEqual(['ben'])
+    pushed.length = 0
+    await add(ana, 'r2', 'Hide the gift', { ...when, ownerOnly: 'ana', assignee: 'ben' })
+    await run(minute)
+    // r1's time is the same minute, so it comes round again here: only r2 matters.
+    const r2 = pushed.filter((x) => x.payload.tag === 'todo-r2')
+    expect(r2.map((x) => x.endpoint)).toEqual(['ana'])
+    expect(serverText()).not.toContain('gift')
+  })
+
+  it('stop when someone else checks it off, or it is deleted or moved', async () => {
+    const { ana, ben, run } = await couple()
+    const { minute, ...when } = soon()
+    for (const id of ['r1', 'r2', 'r3']) await add(ana, id, id, when)
+    await on(ben, async ({ store, sync }) => {
+      await sync.syncNow()
+      store.store.update('todos', 'r1', { done: true })
+      store.store.remove('todos', 'r2')
+      store.store.update('todos', 'r3', { due: undefined })
+      await sync.syncNow()
+    })
+    await run(minute)
+    expect(pushed).toHaveLength(0)
+    expect(markers()).toEqual([])
+  })
+
+  it('a daily one keeps going on days nobody checked it off', async () => {
+    const { ana, run } = await couple()
+    const { minute, ...when } = soon()
+    await add(ana, 'r1', 'Feed the fish', { ...when, repeat: 'daily' })
+    const { at } = family(familyId()).todos.r1.rem
+    expect(at[0]).toBe(minute)
+    for (const m of at.slice(0, 3)) await run(m)
+    expect(pushed).toHaveLength(6)
+    expect(markers()).toHaveLength(1)
+    // Down for a day: the late one is skipped, and the next still comes.
+    pushed.length = 0
+    await run(at[3] + 600)
+    expect(pushed).toHaveLength(0)
+    await run(at[4])
+    expect(pushed).toHaveLength(2)
+  })
+
+  it('still open after the household changes its keys', async () => {
+    const { ana, ben, run } = await couple()
+    const { minute, ...when } = soon()
+    await add(ana, 'r1', 'Call the dentist', when)
+    await add(ben, 'r2', 'Bens own', { ...when, ownerOnly: 'ben' })
+    await on(ana, ({ sync }) => sync.syncNow())
+    const doc = family(familyId())
+    env.store.setJSON(`families/${doc.id}`, { ...doc, keys: { ...doc.keys, rotate: true } })
+    await on(ana, ({ sync }) => sync.rotateHousehold())
+    expect(family(familyId()).keys.epoch).toBe(2)
+    await on(ben, async ({ sync }) => {
+      await sync.syncNow()
+      await sync.syncNow()
+    })
+    await run(minute)
+    expect(pushed).toHaveLength(3)
+    for (let i = 0; i < 3; i++) expect((await open(pushed[i].endpoint === 'ana' ? ana : ben, i))?.title).toBe('Reminder')
+  })
+
+  it('come back after an older app version saves the to-do, without saying it was just added', async () => {
+    const { ana, ben, run } = await couple()
+    const { minute, ...when } = soon()
+    await add(ana, 'r1', 'Call the dentist', when)
+    await on(ben, ({ sync }) => sync.syncNow())
+    // An older version keeps the to-do but sends no reminder with it.
+    const doc = family(familyId())
+    const { rem: _rem, ...old } = doc.todos.r1
+    void _rem
+    env.store.setJSON(`families/${doc.id}`, { ...doc, todos: { ...doc.todos, r1: { ...old, updatedAt: old.updatedAt } } })
+    env.blobs.delete(`pending/${doc.id}`)
+    await on(ben, async ({ sync }) => {
+      await sync.syncNow()
+      await sync.syncNow()
+    })
+    expect(family(familyId()).todos.r1.rem.at).toEqual([minute])
+    expect(env.blobs.has(`pending/${doc.id}`)).toBe(false)
+    await run(minute)
+    expect(pushed).toHaveLength(2)
+  })
+})
+
 describe('getting back in with a passkey', () => {
   const vault = () => JSON.parse(env.blobs.get('vault/james')!.data)
 
