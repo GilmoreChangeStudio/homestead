@@ -77,7 +77,8 @@ public enum NoteOpener {
     public static func compose(_ notes: [OpenedNote], more: Int = 0) -> (title: String, body: String)? {
         // A reminder always comes on its own.
         if notes.count == 1, notes[0].kind == "due" {
-            return notes[0].name.isEmpty ? nil : ("Reminder", clip(notes[0].name, 160))
+            guard !notes[0].name.isEmpty else { return nil }
+            return (title: "Reminder", body: clip(notes[0].name, 160))
         }
         var order: [String] = []
         var groups: [String: [String]] = [:]
