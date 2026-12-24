@@ -37,6 +37,12 @@ export function PrivacySheet({ onClose }: { onClose: () => void }) {
           them and every device, and nobody in your household can let you in, your lists can’t be recovered.
         </p>
 
+        <h4>Ingredients from a recipe link</h4>
+        <p>
+          Only when you tap to get them: your phone sends us that one link, we open the page and send the ingredients back. We don’t
+          save any of it. Pasting ingredients in skips us entirely.
+        </p>
+
         <h4>Notifications</h4>
         <p>
           Only if you turn them on. They’re a short summary of what someone else changed, opened on your phone, so we can’t read them.
