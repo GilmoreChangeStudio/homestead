@@ -4,6 +4,8 @@ import { PlacePicker } from './Pickers'
 import { AuthSheet, PENDING_JOIN } from './Household'
 import { useAuth } from '../lib/sync'
 import { PrivacySheet } from './Privacy'
+import { GetApp } from './GetApp'
+import { appOffer } from '../lib/getApp'
 
 // First run asks for one thing, a town for the forecast, and even that is
 // skippable. Kids are added later, from the Today screen, only if wanted.
@@ -13,6 +15,8 @@ export function Onboarding({ onSignIn }: { onSignIn: () => void }) {
   const [privacy, setPrivacy] = useState(false)
   const settings = useStore((s) => s.settings)
   const invited = !!sessionStorage.getItem(PENDING_JOIN)
+  // Not for someone with an invite: a trip to the App Store would lose the link's keys.
+  const app = invited ? null : appOffer()
   const finish = () => store.set({ onboarded: true })
   const { user, available } = useAuth()
   const [loggingIn, setLoggingIn] = useState(false)
@@ -37,6 +41,7 @@ export function Onboarding({ onSignIn }: { onSignIn: () => void }) {
             <PreviewCard />
             <h1>Your household’s morning, at a glance.</h1>
             <p className="lead">Weather, what to wear, to-dos and groceries on one calm screen.</p>
+            {app && <GetApp on={app} note="It’s free. You can also keep going right here in your browser." />}
             <ul className="promises">
               <li>
                 <span aria-hidden>🔒</span>
