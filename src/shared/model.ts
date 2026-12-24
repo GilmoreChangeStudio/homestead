@@ -81,12 +81,21 @@ export interface Place {
   timezone?: string
 }
 
+/** A stretch with no school: winter break, spring break, summer. Both days count. */
+export interface SchoolBreak {
+  id: string
+  name: string
+  from: string // first day off, YYYY-MM-DD
+  to: string // last day off, YYYY-MM-DD
+}
+
 export interface Schedule {
   enabled: boolean
   days: number[] // 0 = Sunday
   dropoff: string // "HH:MM"
   pickup: string // "HH:MM"
   offDates?: string[] // one-off days with no school (YYYY-MM-DD)
+  breaks?: SchoolBreak[]
 }
 
 export const defaultSchedule = (): Schedule => ({ enabled: true, days: [1, 2, 3, 4, 5], dropoff: '08:00', pickup: '15:00' })

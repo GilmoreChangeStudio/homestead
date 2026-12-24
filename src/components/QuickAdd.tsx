@@ -2,18 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { store, uid, live, useStore } from '../lib/store'
 import { addGrocery } from '../lib/groceries'
 import { useAccess } from '../lib/access'
+import { scheduleOf } from '../lib/day'
 import { dinnerLabel, nextDays } from '../lib/meals'
+import { BreakSheet } from './Breaks'
 import { EventEditor } from './ComingUp'
 import { planDinner } from './Dinners'
 import { todayStr, tomorrowStr } from './ui'
 
-export type Kind = 'todo' | 'grocery' | 'dinner' | 'event' | 'note'
+export type Kind = 'todo' | 'grocery' | 'dinner' | 'event' | 'break' | 'note'
 
 const CHOICES: { id: Kind; emoji: string; title: string; what: string }[] = [
   { id: 'todo', emoji: '✅', title: 'To-do', what: 'Something to get done' },
   { id: 'grocery', emoji: '🛒', title: 'Groceries', what: 'Add to the shopping list' },
   { id: 'dinner', emoji: '🍽️', title: 'Dinner', what: 'Plan a night this week' },
   { id: 'event', emoji: '📅', title: 'Coming up', what: 'An appointment, practice or trip' },
+  { id: 'break', emoji: '🎒', title: 'School break', what: 'Days the kids are off school' },
   { id: 'note', emoji: '📝', title: 'Note', what: 'Anything you want to remember' },
 ]
 
@@ -22,14 +25,16 @@ const HEADING: Record<Kind, string> = {
   grocery: 'Add groceries',
   dinner: 'Plan a dinner',
   event: 'Add to Coming up',
+  break: 'Add a school break',
   note: 'Write a note',
 }
 
 /** The + button: a full page that says plainly what you can add, then a simple form for it. */
 export function QuickAdd({ onClose, initial }: { onClose: () => void; initial?: Kind }) {
   const access = useAccess()
+  const schoolOn = useStore((s) => scheduleOf(s.settings.schedule).enabled)
   const allowed = (k: Kind) =>
-    k === 'todo' ? access.todos : k === 'grocery' ? access.groceries : k === 'dinner' ? access.meals && access.manage : k === 'event' ? access.events && access.manage : access.notes
+    k === 'todo' ? access.todos : k === 'grocery' ? access.groceries : k === 'dinner' ? access.meals && access.manage : k === 'event' ? access.events && access.manage : k === 'break' ? schoolOn && access.manage : access.notes
   const choices = CHOICES.filter((c) => allowed(c.id))
   const [kind, setKind] = useState<Kind | null>(initial && allowed(initial) ? initial : null)
   const [text, setText] = useState('')
@@ -102,6 +107,8 @@ export function QuickAdd({ onClose, initial }: { onClose: () => void; initial?: 
   }
 
   if (kind === 'event') return <EventEditor event={null} onClose={onClose} />
+
+  if (kind === 'break') return <BreakSheet onClose={onClose} />
 
   return (
     <div className="qa-page" role="dialog" aria-modal="true" aria-label="Quick add">

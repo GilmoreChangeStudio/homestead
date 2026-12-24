@@ -76,7 +76,8 @@ describe('merge', () => {
   })
 })
 
-import { completion, nextDue, partOfDay, phaseAt } from '../src/lib/day'
+import { breakOn, completion, isFirstDayBack, isSchoolDay, nextDue, nextSchoolDay, partOfDay, phaseAt, withBreak, withoutBreak } from '../src/lib/day'
+import { breakIdOf, onDay, withBreaks } from '../src/lib/events'
 describe('day rhythm', () => {
   const sched = { enabled: true, days: [1, 2, 3, 4, 5], dropoff: '08:00', pickup: '15:00' }
   const at = (d: string, hm: string) => new Date(`${d}T${hm}:00`)
@@ -89,6 +90,38 @@ describe('day rhythm', () => {
   it('has no pickup on weekends or days off', () => {
     expect(phaseAt(at('2026-12-05', '14:30'), sched)).toBe('midday')
     expect(phaseAt(at('2026-12-03', '14:30'), { ...sched, offDates: ['2026-12-03'] })).toBe('midday')
+  })
+  it('treats a school break as days off, first and last day included', () => {
+    const winter = { id: 'w', name: 'Winter break', from: '2026-12-23', to: '2027-01-03' }
+    const s = withBreak(sched, winter, '2026-12-23')
+    for (const d of ['2026-12-23', '2026-12-30', '2027-01-01']) expect(isSchoolDay(s, at(d, '09:00')), d).toBe(false)
+    expect(isSchoolDay(s, at('2026-12-22', '09:00'))).toBe(true)
+    expect(isSchoolDay(s, at('2027-01-04', '09:00'))).toBe(true)
+    expect(phaseAt(at('2026-12-30', '14:30'), s)).toBe('midday')
+    expect(nextSchoolDay(s, winter.to)).toBe('2027-01-04')
+    expect(breakOn({ ...s, enabled: false }, '2026-12-30')).toBeUndefined()
+  })
+  it('knows the first day back, even with a weekend after the break', () => {
+    const s = withBreak(sched, { id: 'w', name: 'Winter break', from: '2026-12-23', to: '2027-01-01' }, '2026-12-23')
+    expect(isFirstDayBack(s, at('2027-01-04', '09:00'))).toBe(true)
+    expect(isFirstDayBack(s, at('2027-01-05', '09:00'))).toBe(false)
+    expect(isFirstDayBack(s, at('2027-01-11', '09:00'))).toBe(false)
+    expect(isFirstDayBack(s, at('2026-12-30', '09:00'))).toBe(false)
+  })
+  it('changes a break in place, drops long-gone ones, and keeps the rest of the schedule', () => {
+    const old = { id: 'o', name: 'Old', from: '2026-10-01', to: '2026-10-05' }
+    const w = { id: 'w', name: 'Winter break', from: '2026-12-23', to: '2027-01-01' }
+    const s = withBreak({ ...sched, offDates: ['2026-12-01'], breaks: [old, w] }, { ...w, to: '2027-01-05' }, '2026-12-23')
+    expect(s.breaks).toEqual([{ ...w, to: '2027-01-05' }])
+    expect(s.offDates).toEqual(['2026-12-01'])
+    expect(withoutBreak(s, 'w').breaks).toEqual([])
+  })
+  it('shows breaks on the calendar without touching saved items', () => {
+    const s = withBreak(sched, { id: 'w', name: 'Winter break', from: '2026-12-23', to: '2027-01-01' }, '2026-12-23')
+    const all = Object.values(withBreaks({}, s))
+    expect(onDay(all, '2027-01-01').map((e) => e.title)).toEqual(['Winter break'])
+    expect(breakIdOf(all[0])).toBe('w')
+    expect(withBreaks({}, { ...s, enabled: false })).toEqual({})
   })
   it('never says afternoon before noon, or morning after it', () => {
     for (const day of ['2026-12-03', '2026-12-05'])
