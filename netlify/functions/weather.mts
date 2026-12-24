@@ -1,5 +1,6 @@
 import type { Config } from '@netlify/functions'
 import { askApple, cleanSpot, weatherReady } from '../lib/apple-weather.ts'
+import { BUILD_CONTEXT } from '../lib/build-context.ts'
 import { withCors } from '../lib/cors.ts'
 
 // The forecast for the website. Apple only takes questions signed with our key,
@@ -23,8 +24,10 @@ async function handle(req: Request): Promise<Response> {
   try {
     return reply(await askApple(spot))
   } catch (e) {
-    console.error('weather:', (e as Error).message)
-    return reply({ error: 'Weather is unavailable right now' }, 502)
+    const why = (e as Error).message
+    console.error('weather:', why)
+    // On a test copy, say why, so the key's setup can be checked. It never holds the key or the place.
+    return reply({ error: 'Weather is unavailable right now', ...(BUILD_CONTEXT === 'deploy-preview' && { why }) }, 502)
   }
 }
 
