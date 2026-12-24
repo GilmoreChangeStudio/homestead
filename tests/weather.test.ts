@@ -1,5 +1,6 @@
-import { generateKeyPairSync, verify } from 'node:crypto'
+import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readAppleKey } from '../netlify/lib/apple-key'
 import { cleanSpot } from '../netlify/lib/apple-weather'
 import handler from '../netlify/functions/weather.mts'
 import { summarize } from '../src/lib/outfit'
@@ -83,6 +84,22 @@ describe('the server passing a question to Apple', () => {
     delete process.env.WEATHERKIT_KEY
     expect((await ask(place)).status).toBe(503)
     expect(asked).not.toHaveBeenCalled()
+  })
+})
+
+describe('a key pasted into Netlify', () => {
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+  it.each([
+    ['as it is', pem],
+    ['with spaces for line breaks', pem.replace(/\n/g, ' ')],
+    ['with \\n written out', pem.replace(/\n/g, '\\n')],
+    ['with long dashes', pem.replace(/-----/g, '——-')],
+    ['without its first and last lines', pem.split('\n').slice(1, -2).join('\n')],
+  ])('works %s', (_, pasted) => {
+    expect(createPublicKey(readAppleKey(pasted)).export({ type: 'spki', format: 'pem' })).toBe(publicKey.export({ type: 'spki', format: 'pem' }))
+  })
+  it('says how long a wrong one is, not what it is', () => {
+    expect(() => readAppleKey('ABC123DEFG')).toThrow("can't be read (10 characters")
   })
 })
 
