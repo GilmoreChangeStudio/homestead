@@ -1,10 +1,19 @@
 import { useMemo, useState } from 'react'
 import { useAccess } from '../lib/access'
-import { allAhead, kindEmoji, KINDS, monthParts, onDay, upcoming, whenDetail } from '../lib/events'
+import { allAhead, breakIdOf, kindEmoji, KINDS, monthParts, onDay, upcoming, whenDetail, withBreaks } from '../lib/events'
+import { scheduleOf } from '../lib/day'
 import { store, uid, useStore } from '../lib/store'
 import type { EventKind, HomeEvent } from '../shared/model'
+import { BreakSheet } from './Breaks'
 import { PrivateSwitch } from './Lists'
 import { Lock, Sheet, Switch, todayStr } from './ui'
+
+/** Everything on the calendar: the household's items and its school breaks. */
+export function useCalendar() {
+  const events = useStore((s) => s.events)
+  const schedule = useStore((s) => s.settings.schedule)
+  return useMemo(() => withBreaks(events, schedule), [events, schedule])
+}
 
 /** The Today card: the next couple of weeks, at a glance. */
 export function ComingUpCard({
@@ -19,12 +28,16 @@ export function ComingUpCard({
   after?: string
   title?: string
 }) {
-  const map = useStore((s) => s.events)
+  const map = useCalendar()
   const access = useAccess()
   const today = todayStr()
   const d = new Date()
   const nowHM = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  const items = useMemo(() => (after ? allAhead(map, today).filter((e) => e.date > after) : upcoming(map, today, 14, nowHM)), [map, today, nowHM, after])
+  // Today already names a break while it's on, so it doesn't hold a spot here for two weeks.
+  const items = useMemo(
+    () => (after ? allAhead(map, today).filter((e) => e.date > after) : upcoming(map, today, 14, nowHM).filter((e) => !(breakIdOf(e) && e.date <= today))),
+    [map, today, nowHM, after],
+  )
   const [all, setAll] = useState(false)
   const [editing, setEditing] = useState<HomeEvent | 'new' | null>(null)
   if (!items.length && !(emptyPrompt && access.manage)) return null
@@ -148,7 +161,7 @@ function MonthCalendar({ events, today, selected, onSelect }: { events: HomeEven
 }
 
 function AllSheet({ onClose }: { onClose: () => void }) {
-  const map = useStore((s) => s.events)
+  const map = useCalendar()
   const access = useAccess()
   const today = todayStr()
   const items = useMemo(() => allAhead(map, today), [map, today])
@@ -203,6 +216,8 @@ export function EventEditor({ event, onClose, initialDate }: { event: HomeEvent 
   const [mine, setMine] = useState(!!event?.ownerOnly)
   const [helpers, setHelpers] = useState(!!event?.forHelpers)
   const multiDay = kind === 'trip' || !!endDate
+  const schoolOn = useStore((s) => scheduleOf(s.settings.schedule).enabled)
+  const [asBreak, setAsBreak] = useState(false)
 
   const save = () => {
     if (!title.trim() || !date) return
@@ -219,6 +234,16 @@ export function EventEditor({ event, onClose, initialDate }: { event: HomeEvent 
     else store.upsert('events', { ...rec, id: uid(), updatedAt: 0 })
     onClose()
   }
+
+  if (event && breakIdOf(event)) return <BreakSheet id={breakIdOf(event)} onClose={onClose} />
+  if (asBreak)
+    return (
+      <BreakSheet
+        start={{ name: title.trim(), from: date, to: endDate > date ? endDate : undefined }}
+        onSaved={event ? () => store.remove('events', event.id) : undefined}
+        onClose={onClose}
+      />
+    )
 
   return (
     <Sheet title={event ? 'Edit' : 'What’s coming up?'} onClose={onClose}>
@@ -257,6 +282,11 @@ export function EventEditor({ event, onClose, initialDate }: { event: HomeEvent 
           </div>
         )}
       </div>
+      {kind === 'school' && schoolOn && !mine && (
+        <button className="textlink" style={{ display: 'block', margin: '0 0 14px' }} onClick={() => setAsBreak(true)}>
+          Kids off school? Make it a school break ›
+        </button>
+      )}
       {access.inFamily && (
         <>
           <PrivateSwitch
